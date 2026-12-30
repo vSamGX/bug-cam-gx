@@ -1,0 +1,19 @@
+# game data and things made while building never belong here
+game/
+reference/
+build/
+dist/
+out/
+notes/
+*Cam GX data/
+__pycache__/
+*.iso
+*.gcm
+*.ciso
+*.gcz
+*.rvz
+*.rel
+*.lz
+*.gma
+*.tpl
+*.dol
