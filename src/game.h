@@ -9,7 +9,12 @@ typedef struct { Axes held, prev; } PortAxes;
 typedef struct { u32 flags; Vec pos, at; f32 fov; s16 roll; s16 pad; } CamState;
 typedef struct { f32 curve0, curve1, dist0; Vec dir0, pos0; f32 dist1; Vec dir1, pos1; f32 start, end, width; u32 flags; } Gate;
 typedef struct { u32 count; Gate *gate; void *node; } GateRow;
-typedef struct { u32 a, b; u32 count; GateRow *rows; } Course;
+typedef struct { u8 a[8]; Vec middle; f32 radius; } Model;
+typedef struct { u32 a; const char *name; Model *model; f32 far; } Level;
+typedef struct { u32 a, n; Level *level; } Look;
+typedef struct { u32 flags, mode; Look *look; Vec p; u8 a[0x3C - 0x18]; f32 *place; } Thing; /* one object of the scenery */
+typedef struct { Vec p; u8 a[0x20 - 12]; u32 flags; } Trigger;
+typedef struct { u32 a, b; u32 count; GateRow *rows; u8 c[0x48 - 0x10]; u32 things, d, e; Thing *thing; u8 f[0xA4 - 0x58]; s32 triggers; Trigger *trigger; } Course;
 enum { LEFT = 1, RIGHT = 2, DOWN = 4, UP = 8, Z = 0x10, R = 0x20, L = 0x40, A = 0x100, B = 0x200, X = 0x400, Y = 0x800, START = 0x1000 };
 
 /* scenes */
@@ -54,3 +59,17 @@ void fn_800728A8(s32 type, s32 source, s32 dest, s32 op); /* blending */
 void GXBegin(s32 kind, s32 format, u16 count); void GXLoadPosMtxImm(const f32 *m, u32 id); void GXSetLineWidth(u8 width, s32 offsets);
 void fn_80074918(s32 test, s32 func, s32 write); /* depth */
 extern u32 lbl_1_bss_6F5F0; s8 fn_1_A5DC4(void); void fn_1_A6840(u32 shape); /* picture shape: 0 is 4:3; is it wide? */
+/* mines and rocks */
+void game_b_load_extra_by_index(u32), game_b_free_extra(u32);
+void fn_1_E3324(void), fn_1_E35F0(void), PhysObjCalc(void), PhysObjDisp(void), PhysObjPostDisp(void); void *fn_1_E54A8(s16 kind, s16 i); s16 fn_1_E5430(s16 kind); extern u8 lbl_1_bss_6D84A;
+/* a machine */
+typedef struct { u32 flags; s16 index, kind; u8 a[0x74]; Vec pos, b, speed; u8 c[0x17C - 0xA0]; f32 kmh; u8 d[0x1F4 - 0x180]; f32 gas, brake, steer, lean, slide; u8 e[0x224 - 0x208]; f32 flame; u8 g[0x620 - 0x228]; } Machine;
+typedef struct { s16 index, kind; s32 type; u8 colour, a[3]; u32 flags; u32 rest[4]; } MachineEntry;
+typedef struct { u8 a[0x38C]; u8 levels, c[3]; u32 flags; u8 b[0x3BA - 0x394]; s16 lod; } MachineLook;
+typedef struct { u8 a[0x400]; f32 at[5][32]; } Frame; /* the track's own directions at one place, for every branch */
+extern void *lbl_1_data_2A92C[21];
+void fn_1_80058(s8 kind, void *entry), fn_1_584D4(void), fn_1_58854(void), fn_1_981C4(void), fn_1_982C4(void), fn_1_98230(void), BurnerDisp(void), CarCalcLight(void *), fn_1_81834(u8, s8, s8);
+Machine *fn_1_83070(void *calc, void *draw, MachineEntry *, u32 n); void fn_1_82724(void *calc, void *draw, MachineEntry *, u32 n, u32 mode), fn_1_85878(void), fn_1_22F90(Machine *, s32);
+MachineLook *fn_1_868C0(s32 index); s8 fn_1_84408(MachineLook *); s32 OSCheckHeap(s32);
+Frame *fn_1_14F04(void); void fn_1_17920(s32 row, f32 part, void *); s32 fn_1_17A9C(const Vec *); void lbl_8006DAEC(void), lbl_8006DB30(void);
+s32 fn_1_15578(Vec *to_hit, Vec *from, f32 *t, Vec *normal, u32 mask, s32 *rows, s32 n, s32, s32, void *);

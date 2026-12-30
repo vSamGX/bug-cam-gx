@@ -295,7 +295,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR line, int show) {
     big = CreateFontW(-S(26), 0, 0, 0, 700, 0, 0, 0, 0, 0, 0, 5, 0, L"Bahnschrift"); mid = CreateFontW(-S(15), 0, 0, 0, 600, 0, 0, 0, 0, 0, 0, 5, 0, L"Segoe UI"); small_ = CreateFontW(-S(13), 0, 0, 0, 400, 0, 0, 0, 0, 0, 0, 5, 0, L"Segoe UI");
     c.lpfnWndProc = proc; c.hInstance = inst; c.lpszClassName = L"DebugCamGX"; c.hCursor = LoadCursor(0, IDC_ARROW); c.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1)); RegisterClassW(&c);
     r.left = r.top = 0; r.right = S(640); r.bottom = S(500); AdjustWindowRect(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, 0);
-    win = CreateWindowExW(WS_EX_ACCEPTFILES, c.lpszClassName, L"Bug Cam GX v0.1.0", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, 0, 0, inst, 0);
+    win = CreateWindowExW(WS_EX_ACCEPTFILES, c.lpszClassName, L"Bug Cam GX v0.2.0", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, 0, 0, inst, 0);
     for (i = 0; i < 7; i++) CreateWindowW(L"BUTTON", BT[i].s, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, S(BT[i].x), S(BT[i].y), S(BT[i].w), S(BT[i].t), win, (HMENU)(INT_PTR)BT[i].id, inst, 0);
     load(); if (!DOL[0]) findDol(); wcscpy(status, ISO[0] ? L"Ready." : L"Choose your ISO to begin. It is only read, never changed."); for (i = 1; i < n; i++) drop(v[i]); sync(); ShowWindow(win, show); 
     while (GetMessageW(&m, 0, 0, 0) > 0) if (!IsDialogMessageW(win, &m)) { TranslateMessage(&m); DispatchMessageW(&m); }

@@ -4,7 +4,7 @@
 
 ![The Bug Cam GX window](pics/app.png)
 
-This is an early version (v0.1.0). It is a fan project, not made or approved by Nintendo.
+This is an early version (v0.2.0). It is a fan project, not made or approved by Nintendo.
 **It contains no game files. You need your own ISO of the Japanese F-Zero GX (GFZJ01).**
 
 ## What it does
@@ -13,6 +13,11 @@ This is an early version (v0.1.0). It is a fan project, not made or approved by 
 - **All 37 tracks**, with their background, light and moving scenery.
 - **Free camera.** Fly, look, roll and zoom, with adjustable speeds and smooth movement. Save views and go back to them.
 - **Camera paths.** Up to 32 keyframes on each of 4 paths, smooth or straight, with your own timing. The path is drawn on the track.
+- **A machine on the track.** Choose any of the 41 machines. It drives a line round the whole track at the speed you set, with ten cameras: free, the Studio's run camera, behind, front, both sides, above, low and close, free but always looking at it, or riding along while you move and look around.
+- **The driving line** drawn on the road, with arrows that show the direction.
+- **Your own route.** Fly around and tap Z to place points, on the road or anywhere in the air. The machine takes them as a shortcut from the track and back, or drives only your path.
+- **Checkpoints made visible**, with their numbers. Choose how many and how big, or pick one and give it a size of its own (up to 30 times). Where an enlarged checkpoint crosses another one, a thick red line shows it: useful for explaining shortcuts.
+- **Mines, falling rocks and plates** where the game puts them, with optional markers for mines, rocks, boost, jump, ice, slip, dirt and pit areas.
 - **Widescreen**, with the game's own 16:9 picture.
 - **Your own tracks.** Add an export or mod pack from [GX Track Texture Studio](https://github.com/vSamGX/gx-track-texture-studio) and look at it here.
 
@@ -33,7 +38,7 @@ Close other Dolphin windows first: a GameCube controller adapter only works in o
 | L / R | Down / up |
 | D-pad | Zoom and tilt |
 | X / Y | Slower / faster |
-| B | Level the camera |
+| B | Level the camera, or back to the free camera |
 | Start | Menu |
 | Tap Z | Add a keyframe where the camera is |
 | Hold Z + A | Play the path |
@@ -47,12 +52,14 @@ The help at the bottom of the screen shows the rest.
 
 - Tested in Dolphin only. Nobody has tried it on a real GameCube or Wii yet.
 - Camera paths are lost when you leave the camera for the normal game or close the game.
+- The machine follows its line exactly: it does not race, crash or set off mines. Story chapter 5 has no line of its own, but you can place one.
+- Sizes of single checkpoints are cleared when you open another track.
 - If you turn on **Widescreen**, turn Dolphin's own *Widescreen Hack* off, or the picture is stretched twice.
 - The folder `Bug Cam GX data` holds parts of your game after use. Don't share it.
 
 ## Planned
 
-CPU racers, following a machine from several angles, visible checkpoints, 3D zones, arrows and labels, a machine you can program, and the US version.
+CPU racers, 3D zones, arrows and labels of your own, a machine you can program, and the US version.
 
 ## Building it
 
@@ -68,6 +75,6 @@ py -3 tools/make_app.py
 
 ## Thanks
 
-To the F-Zero GX decompilation project, CosmoCortney, Raphaël Tetreault and the F-Zero GX modding community. Programmed with the help of AI (Claude).
+To the F-Zero GX decompilation project, midiman, CosmoCortney, Raphaël Tetreault and the F-Zero GX modding community. Programmed with the help of AI (Claude).
 
 F-Zero is a trademark of Nintendo. No licence has been chosen for this project yet, so please ask before reusing the code.

@@ -69,11 +69,11 @@ static void folder(const char *s) { s32 i; for (i = 0; i < 5; i++) STAGE_DIR[i] 
 
 /* ---------- camera ---------- */
 typedef struct { Vec pos; f32 yaw, pitch, roll, fov; } View;
-static View view, saved[4], start;
-static u8 savedOn[4];
+View view, saved[4], start;
+static u8 savedOn[4]; extern s32 eye;
 static Vec speedNow; static f32 yawNow, pitchNow, rollNow, zoomNow;
 static const f32 SPEED[] = {0.15f, 0.5f, 1.5f, 4, 10, 25, 60, 150};
-static s32 track, loaded, wanted, speedAt, turnAt, slot, item, menuOpen, helpOn, smoothOn, invertOn, movingOn, infoOn, note; s32 page; static const char *noteText;
+s32 menuOpen, helpOn; static s32 track, loaded, wanted, speedAt, turnAt, slot, item, smoothOn, invertOn, movingOn, infoOn, note; s32 page; static const char *noteText;
 
 static void say(const char *s) { noteText = s; note = 120; }
 static void apply(void) {
@@ -113,7 +113,7 @@ static void fly(Pad *p, Axes *a, s32 z) { /* z: Z is held and has the buttons */
     if (z) return;
     if (p->pressed.buttons & Y && speedAt < (s32)N(SPEED) - 1) { speedAt++; say(0); }
     if (p->pressed.buttons & X && speedAt > 0) { speedAt--; say(0); }
-    if (p->pressed.buttons & B) { view.roll = 0; view.fov = 55; rollNow = zoomNow = 0; say("LEVEL AND NORMAL ZOOM"); }
+    if (p->pressed.buttons & B) { view.roll = 0; view.fov = 55; rollNow = zoomNow = 0; say(eye ? "FREE CAMERA" : "LEVEL AND NORMAL ZOOM"); if (eye) { eye = 0; halt(); } }
     if (p->pressed.buttons & A) { helpOn ^= 1; }
 }
 
@@ -124,15 +124,30 @@ static s32 keys(void) { /* d-pad, or the stick with a repeat of its own */
     return lbl_1_bss_9F8[0].repeat.buttons | go;
 }
 #include "path.h"
+#include "ride.h"
+#include "gates.h"
+#include "hazards.h"
 
 /* ---------- viewer ---------- */
-enum { M_TRACK, M_PATH, M_SPEED, M_TURN, M_SMOOTH, M_INVERT, M_MOVING, M_WIDE, M_INFO, M_HELP, M_SAVE, M_LOAD, M_HOME, M_LEAVE, M_COUNT };
-static const char *const LABEL[M_COUNT] = {"TRACK", "CAMERA PATH", "FLYING SPEED", "TURNING SPEED", "SMOOTH MOVEMENT", "INVERT LOOK", "MOVING SCENERY", "WIDESCREEN", "POSITION NUMBERS", "HELP LINE", "SAVE VIEW", "GO TO VIEW", "BACK TO START LINE", "LEAVE TRACK VIEWER"};
+enum { M_TRACK, M_RIDE, M_GATES, M_PATH, M_SPEED, M_TURN, M_SMOOTH, M_INVERT, M_MOVING, M_WIDE, M_INFO, M_HELP, M_SAVE, M_LOAD, M_HOME, M_LEAVE, M_COUNT };
+static const char *const LABEL[M_COUNT] = {"TRACK", "MACHINE", "MARKERS", "CAMERA PATH", "FLYING SPEED", "TURNING SPEED", "SMOOTH MOVEMENT", "INVERT LOOK", "MOVING SCENERY", "WIDESCREEN", "POSITION NUMBERS", "HELP LINE", "SAVE VIEW", "GO TO VIEW", "BACK TO START LINE", "LEAVE TRACK VIEWER"};
 
+/* the same light as in a race on this course */
+static void lights(void) {
+    s32 n = course(loaded); void *l = n == 5 || n == 0x15 ? lbl_1_data_1EA28 : lbl_1_data_2A8D8[lbl_1_data_2B0D4[n]];
+    if (l) GameCalcLight(l); else fn_80074CF4(0.6f, 0.6f, 0.6f);
+}
+static void scenery(void) { /* the order is the one of a race; the machine goes between these */
+    fn_1_435C(calcTasks); fn_1_41A8(); fn_1_3F8C("StageCalc", StageCalc, 0, 21); fn_1_3F8C("BackGroundCalc", BackGroundCalc, 0, 23);
+    fn_1_435C(drawTasks); fn_1_41A8();
+    fn_1_3F8C("LightMain", LightMain, lightBuf, 3); fn_1_3F8C("FogMain", FogMain, 0, 4); fn_1_3F8C("DebugCamLight", lights, 0, 5); fn_1_3F8C("StageDisp", StageDisp, 0, 7);
+    fn_1_3F8C("BackGroundDisp", BackGroundDisp, 0, 10); fn_1_3F8C("DebugCamLight2", lights, 0, 24); fn_1_3F8C("DrawOrdSys", DrawOrdSys, 0, 25); fn_1_3F8C("FogOff", FogOff, 0, 29);
+}
+static void carSet(void) { carStop(); scenery(); minesTasks(); carStart(); }
 static void openTrack(void) {
     s32 i;
     s32 n = course(track); char **back = &lbl_1_data_2AF74[lbl_1_data_2B0D4[n]], *own = *back;
-    if (loaded >= 0) { fn_1_79100(); loaded = -1; }
+    carStop(); minesStop(); rideFree(); gatesFree(); if (loaded >= 0) { fn_1_79100(); loaded = -1; }
     if (track >= (s32)GAME) {
         char dir[8]; static char bg[24];
         sprintf(dir, "gxs%02d", track - GAME + 1); folder(dir);
@@ -140,7 +155,7 @@ static void openTrack(void) {
     }
     fn_1_7ACDC(n); *back = own; folder("stage"); loaded = track; findStart(); home(); apply();
     for (i = 0; i < 4; i++) savedOn[i] = 0;
-    pathFor(loaded);
+    pathFor(loaded); rideLine(); routeStep(); gatesFind(); hazardsFind(); carSet(); pick = machine;
     OSReport("BUG CAM GX: track %d\n", n);
 }
 static void menuKeys(Pad *p) {
@@ -150,6 +165,8 @@ static void menuKeys(Pad *p) {
     if (p->pressed.buttons & B) menuOpen = 0;
     switch (item) {
     case M_TRACK: if (d) track = step(track, d, tracks()); if (ok && track != loaded) wanted = 3; else if (ok) menuOpen = 0; break;
+    case M_RIDE: if (ok || d > 0) { page = 2; ritem = 0; pick = machine; } break;
+    case M_GATES: if (ok || d > 0) { page = 3; gitem = 0; } break;
     case M_PATH: if (ok || d > 0) { page = 1; kitem = 0; } break;
     case M_SPEED: speedAt = (s32)clamp(speedAt + d, 0, N(SPEED) - 1); break;
     case M_TURN: turnAt = (s32)clamp(turnAt + d, 0, 4); break;
@@ -168,11 +185,13 @@ static void menuKeys(Pad *p) {
 static void menuText(void) {
     char s[64]; s32 i; f32 y = 92;
     text(70, 60, &GOLD, 1, 0, "BUG CAM GX");
-    for (i = 0; i < M_COUNT; i++, y += 21.5f) {
+    for (i = 0; i < M_COUNT; i++, y += 19) {
         const Color *c = i == item ? &GOLD : &WHITE;
         s[0] = 0;
         switch (i) {
         case M_TRACK: sprintf(s, "%s", nameOf(track)); break;
+        case M_RIDE: sprintf(s, "%s", machine < 0 ? "NONE" : MACHINE[machine]); break;
+        case M_GATES: sprintf(s, "%s", gateShow || hazardOn ? "ON" : "OFF"); break;
         case M_PATH: if (paths[pathAt].n && paths[pathAt].track == loaded) sprintf(s, "%d KEYFRAMES", paths[pathAt].n); else sprintf(s, "EMPTY"); break;
         case M_SPEED: sprintf(s, "%d", speedAt + 1); break;
         case M_TURN: sprintf(s, "%d", turnAt + 1); break;
@@ -196,16 +215,19 @@ static void viewMain(void) {
         if (--wanted == 0) { openTrack(); menuOpen = 0; }
         return;
     }
+    if (newCar) { text(320, 240, &GOLD, 1, 9, "LOADING"); if (--newCar == 0) { carSet(); menuOpen = page = 0; } return; }
     if (playing) { playStep(p); if (playing) note = 0; }
     else if (p->pressed.buttons & START) { menuOpen ^= 1; page = sure = 0; track = loaded; }
-    else if (menuOpen && page) pathKeys(p);
+    else if (menuOpen && page) { if (page == 2) rideKeys(p); else if (page == 3) gateKeys(p); else pathKeys(p); }
     else if (menuOpen) menuKeys(p);
-    else fly(p, a, zKeys(p));
+    else { s32 z = zKeys(p); if (eye == E_RIDE && spots && !playing) { View w = view; view = rel; fly(p, a, z); rel = view; view = w; if (!eye) { view.roll = 0; view.fov = 55; } } else fly(p, a, z); }
+    carStep(); if (!playing) follow();
     apply();
     if (playing) return; /* a clean picture */
-    if (menuOpen && page) pathText();
+    if (menuOpen && page) { if (page == 2) rideText(); else if (page == 3) gateText(); else pathText(); }
     else if (menuOpen) menuText();
     else {
+        hazardsText();
         if (helpOn) {
             sprintf(s, "%s  %s", venueOf(loaded), nameOf(loaded)); text(40, 32, &GOLD, 0.8f, 0, s);
             if (p->held.buttons & Z) {
@@ -213,6 +235,8 @@ static void viewMain(void) {
                 text(40, 392, &WHITE, 0.62f, 0, "Z+A: PLAY   Z+LEFT RIGHT: CHOOSE A KEYFRAME");
                 text(40, 410, &WHITE, 0.62f, 0, "Z+UP DOWN: ITS TIME   Z+X: MOVE IT HERE");
                 text(40, 428, &WHITE, 0.62f, 0, "Z+B: DELETE IT   Z+Y: SHOW OR HIDE THE PATH");
+            } else if (eye) {
+                text(40, 410, &WHITE, 0.62f, 0, eye == E_RIDE ? "RIDE ALONG   STICKS: MOVE AND LOOK AROUND" : EYE[eye]); text(40, 428, &WHITE, 0.62f, 0, "B: FREE CAMERA   A: HIDE THIS TEXT   START: MENU");
             } else {
                 text(40, 374, &WHITE, 0.62f, 0, "STICK: FLY   C-STICK: LOOK   L R: DOWN UP");
                 text(40, 392, &WHITE, 0.62f, 0, "D-PAD: ZOOM AND TILT   X Y: SLOWER FASTER");
@@ -228,28 +252,19 @@ static void viewMain(void) {
         else { sprintf(s, "SPEED %d", speedAt + 1); text(320, 350, &GOLD, 0.8f, 9, s); }
     }
 }
-/* the same light as in a race on this course */
-static void lights(void) {
-    s32 n = course(loaded); void *l = n == 5 || n == 0x15 ? lbl_1_data_1EA28 : lbl_1_data_2A8D8[lbl_1_data_2B0D4[n]];
-    if (l) GameCalcLight(l); else fn_80074CF4(0.6f, 0.6f, 0.6f);
-}
 static u32 shape; /* the player's own setting, put back on the way out */
 static void viewInit(void) {
     shape = lbl_1_bss_6F5F0;
-    fn_1_435C(calcTasks);
-    fn_1_3F8C("StageCalc", StageCalc, 0, 5); fn_1_3F8C("BackGroundCalc", BackGroundCalc, 0, 6);
-    fn_1_435C(drawTasks);
-    lightBuf = fn_1_45D0(__OSCurrHeap, light_calc_buf_size(32, 32, 64), FILE_, __LINE__); light_init_buf(lightBuf);
-    fn_1_3F8C("LightMain", LightMain, lightBuf, 2); fn_1_3F8C("DebugCamLight", lights, 0, 3); fn_1_3F8C("FogMain", FogMain, 0, 4); fn_1_3F8C("StageDisp", StageDisp, 0, 5);
-    fn_1_3F8C("BackGroundDisp", BackGroundDisp, 0, 6); fn_1_3F8C("DebugCamLight2", lights, 0, 13); fn_1_3F8C("DrawOrdSys", DrawOrdSys, 0, 14); fn_1_3F8C("FogOff", FogOff, 0, 15);
+    lightBuf = fn_1_45D0(__OSCurrHeap, light_calc_buf_size(32, 32, 64), FILE_, __LINE__); light_init_buf(lightBuf); scenery();
     fn_80074CF4(0.25f, 0.25f, 0.25f);
     camera_c_set_view_pers(&start.pos, &start.pos, 0, 55); start.fov = 55; view = start; apply();
-    game_b_init_effect_archive();
-    wanted = 3; menuOpen = page = playing = 0; item = 0;
+    game_b_init_effect_archive(); game_b_load_extra_by_index(2); /* the race's own models: mines and rocks */
+    wanted = 3; menuOpen = page = playing = 0; item = 0; newCar = 0;
 }
 static void viewExit(void) {
     if (lbl_1_bss_6F5F0 != shape) fn_1_A6840(shape);
-    game_b_free_effect_archive(); fn_1_79100(); fn_1_46B4(__OSCurrHeap, lightBuf, FILE_, __LINE__); lightBuf = 0; loaded = -1;
+    carStop(); if (carTasks) { fn_1_46B4(__OSCurrHeap, carTasks, FILE_, __LINE__); carTasks = 0; } minesStop(); rideFree(); gatesFree();
+    game_b_free_effect_archive(); fn_1_79100(); game_b_free_extra(2); fn_1_46B4(__OSCurrHeap, lightBuf, FILE_, __LINE__); lightBuf = 0; loaded = -1;
     fn_1_435C(calcTasks); fn_1_41A8(); fn_1_435C(drawTasks); fn_1_41A8();
 }
 
@@ -284,7 +299,7 @@ static void sceneDraw(void) {
         camera_update_state(s); keepCamera(); lbl_8006DCA4(); fn_8006F4E0(ang);
         frustum_set_camera(&s->pos, ang, s->fov, get_aspect_ratio(), 0, 0); set_perspective(s->fov, get_aspect_ratio(), 0.1f, 90000);
         fn_1_435C(drawTasks); fn_1_407C();
-        if (lbl_1_bss_962 == SUB_VIEW && !wanted) pathDraw(s->fov);
+        if (lbl_1_bss_962 == SUB_VIEW && !wanted) { rideDraw(s->fov); gatesDraw(s->fov); hazardsDraw(s->fov); pathDraw(s->fov); }
     }
 front:
     if (lbl_1_bss_962 == SUB_START) {

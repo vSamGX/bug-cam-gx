@@ -184,9 +184,9 @@ static void keepCamera(void) { s32 i; const f32 *m = (const f32 *)(lbl_801A6D00 
 static void number(const Vec *at, f32 size, s32 n, u32 c) { /* seven-segment digits that face the camera */
     static const u8 SEG[10] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
     static const s8 E[7][4] = {{0, 2, 1, 2}, {1, 2, 1, 1}, {1, 1, 1, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}, {0, 1, 0, 2}, {0, 1, 1, 1}};
-    s32 two = n > 9, q, i, j;
-    for (q = 0; q <= two; q++) {
-        s32 bits = SEG[two && !q ? n / 10 : n % 10]; f32 x0 = (two ? q * 1.5f - 1.25f : -0.5f);
+    s32 many = n > 999 ? 3 : n > 99 ? 2 : n > 9, q, i, j, ten = many == 3 ? 1000 : many == 2 ? 100 : many ? 10 : 1;
+    for (q = 0; q <= many; q++, ten /= 10) {
+        s32 bits = SEG[n / ten % 10]; f32 x0 = q * 1.5f - many * 0.75f - 0.5f;
         for (i = 0; i < 7; i++) if (bits >> i & 1) {
             GXBegin(0xA8, 0, 2);
             for (j = 0; j < 4; j += 2) { f32 x = (x0 + E[i][j]) * size, y = (E[i][j + 1] + 1.6f) * size; dot(at->x + world[0] * x + world[4] * y, at->y + world[1] * x + world[5] * y, at->z + world[2] * x + world[6] * y, c); }
@@ -207,12 +207,13 @@ static void marker(const View *v, s32 n, s32 on) { /* a small camera that looks 
     for (i = 0; i < 4; i++) { dotv(&v->pos, c); dotv(&q[i], c); dotv(&q[i], c); dotv(&q[(i + 1) & 3], c); }
     number(&v->pos, z * 0.4f, n, c);
 }
+extern s32 route, routeOk, lineOn;
 static void pathDraw(f32 fov) {
     s32 i, j;
     if (!showOn || playing || !P->n || P->track != loaded) return;
     debug_draw_begin(); set_perspective(fov, get_aspect_ratio(), 0.1f, 90000); GXLoadPosMtxImm(world, 0);
     fn_800728A8(1, 4, 5, 0); GXSetLineWidth(14, 0);
-    for (j = 0; j < 2; j++) { /* faint through walls, then bright where it can be seen */
+    if (!(route && routeOk && lineOn && ((route - 1) & 3) == pathAt)) for (j = 0; j < 2; j++) { /* not when the machine's line already shows it; faint through walls, then bright where it can be seen */
         fn_80074918(1, j ? 3 : 7, 0);
         for (i = 0; i < legs(); i++) {
             s32 k; GXBegin(0xB0, 0, 17);
