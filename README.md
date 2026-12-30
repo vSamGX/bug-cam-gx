@@ -4,7 +4,7 @@
 
 ![The Bug Cam GX window](pics/app.png)
 
-This is an early version. It is a fan project, not made or approved by Nintendo.
+This is an early version (v0.1.0). It is a fan project, not made or approved by Nintendo.
 **It contains no game files. You need your own ISO of the Japanese F-Zero GX (GFZJ01).**
 
 ## What it does
