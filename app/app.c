@@ -21,7 +21,7 @@ typedef unsigned char u8; typedef unsigned u32; typedef unsigned long long u64; 
 #define PATH 1024
 #define DISC 1459978240ull
 #define MAXF 400
-static const W TITLE[] = L"Bug Cam GX v0.3.0"; /* the only place with the version number */
+static const W TITLE[] = L"Bug Cam GX v0.3.1"; /* the only place with the version number */
 #define VERSION (TITLE + 11)
 static W err[1200], HOME[PATH];
 static int fail(const W *f, ...) { va_list a; va_start(a, f); _vsnwprintf(err, 1199, f, a); va_end(a); return 0; }

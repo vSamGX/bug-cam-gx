@@ -4,7 +4,7 @@
 
 ![The Bug Cam GX window](pics/app.png)
 
-This is an early version (v0.3.0). It is a fan project, not made or approved by Nintendo.
+This is an early version (v0.3.1). It is a fan project, not made or approved by Nintendo.
 **It contains no game files. You need your own ISO of the Japanese F-Zero GX (GFZJ01).**
 
 ## What it does
@@ -16,7 +16,7 @@ This is an early version (v0.3.0). It is a fan project, not made or approved by 
 - **A machine on the track.** Choose any of the 41 machines. It drives a line round the whole track at the speed you set, with ten cameras: free, the Studio's run camera, behind, front, both sides, above, low and close, free but always looking at it, or riding along while you move and look around.
 - **The driving line** drawn on the road, with arrows that show the direction.
 - **Your own route.** Fly around and tap Z to place points, on the road or anywhere in the air. The machine takes them as a shortcut from the track and back, or drives only your path.
-- **Checkpoints made visible**, with their numbers. Choose how many and how big, or pick one and give it a size of its own (up to 30 times). Where an enlarged checkpoint crosses another one, a thick red line shows it: useful for explaining shortcuts.
+- **Checkpoints made visible**, with their numbers. Choose how many, and set their width and height separately, for all of them or for one you pick (up to 30 times). Where an enlarged checkpoint crosses another one, a thick red line shows it: useful for explaining shortcuts.
 - **Mines, falling rocks and plates** where the game puts them, with optional markers for mines, rocks, boost, jump, ice, slip, dirt and pit areas.
 - **Widescreen**, with the game's own 16:9 picture.
 - **Your own tracks.** Add an export or mod pack from [GX Track Texture Studio](https://github.com/vSamGX/gx-track-texture-studio) and look at it here.
