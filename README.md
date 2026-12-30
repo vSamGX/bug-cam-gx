@@ -4,7 +4,7 @@
 
 ![The Bug Cam GX window](pics/app.png)
 
-This is an early version (v0.2.0). It is a fan project, not made or approved by Nintendo.
+This is an early version (v0.3.0). It is a fan project, not made or approved by Nintendo.
 **It contains no game files. You need your own ISO of the Japanese F-Zero GX (GFZJ01).**
 
 ## What it does
@@ -30,7 +30,13 @@ This is an early version (v0.2.0). It is a fan project, not made or approved by 
 
 Close other Dolphin windows first: a GameCube controller adapter only works in one at a time.
 
+## Updating
+
+Click **Check for updates** in the program. If there is a newer version it asks first, then replaces itself and opens again. Your settings stay. It only goes online when you click. Versions before v0.3.0 don't have this button: download the zip once more.
+
 ## Controls
+
+The screen shows the buttons too. Press A to hide or show them.
 
 | Button | What it does |
 |---|---|
@@ -40,13 +46,13 @@ Close other Dolphin windows first: a GameCube controller adapter only works in o
 | X / Y | Slower / faster |
 | B | Level the camera, or back to the free camera |
 | Start | Menu |
-| Tap Z | Add a keyframe where the camera is |
-| Hold Z + A | Play the path |
-| Hold Z + left, right | Choose a keyframe |
-| Hold Z + up, down | Change its time |
-| Hold Z + X / B / Y | Move it here / delete it / show or hide the path |
+| Tap Z | Add a point (keyframe) where the camera is |
 
-The help at the bottom of the screen shows the rest.
+**Hold Z** for the camera path: A play, left/right choose a point, up/down its time, X move it here, B delete it, Y show or hide the path.
+
+**Hold A** for the machine and markers: left/right camera angle, up/down speed, B stop or go, X checkpoints, Y hazards, Z back to the start line.
+
+**In a menu:** green lines with an arrow open another page. Hold Z to look past the menu while you change something. X and Y jump through long lists.
 
 ## Good to know
 

@@ -47,7 +47,7 @@ f32 get_aspect_ratio(void); void set_perspective(f32 fov, f32 aspect, f32 near, 
 void frustum_set_camera(Vec *pos, s16 *angles, f32 fov, f32 aspect, f32, f32);
 /* text and flat drawing */
 void fn_1_49410(void); void fn_1_494DC(s16 font); void fn_1_49514(const Color *); void fn_1_495C8(int align); void fn_1_495FC(void); void fn_1_4955C(f32, f32); void fn_1_496FC(f32 x, f32 y);
-void fn_1_4954C(f32 z); void fn_1_4A0D8(const char *); int sprintf(char *, const char *, ...); int OSReport(const char *, ...);
+void fn_1_4954C(f32 z); void fn_1_4A0D8(const char *); f32 fn_1_4B040(const char *); int sprintf(char *, const char *, ...); int OSReport(const char *, ...);
 void debug_draw_begin(void), debug_draw_end(void); void debug_draw_rect_fill(s16 x, s16 y, s16 w, s16 h, Color); void debug_draw_rect_grad(s16 x, s16 y, s16 w, s16 h, Color, Color, Color, Color);
 /* where the game keeps the folder names it loads tracks from (Japanese version) */
 extern char lbl_1_data_2ECC[]; extern char *lbl_1_data_2AF74[22]; extern u8 lbl_1_data_2B0D4[0x70]; extern void *lbl_1_data_2A8D8[21]; extern u8 lbl_1_data_1EA28[];

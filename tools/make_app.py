@@ -22,6 +22,6 @@ I=[(s,icon(s)) for s in(16,32,48,64)];off=6+16*len(I);h=struct.pack('<HHH',0,1,l
 for s,d in I:h+=struct.pack('<BBBBHHII',s,s,0,0,1,32,len(d),off+len(b));b+=d
 open('build/app.ico','wb').write(h+b);open('build/app.rc','w').write('1 ICON "app.ico"\n')
 os.makedirs('dist',exist_ok=True);e=dict(os.environ,ZIG_GLOBAL_CACHE_DIR=P+'/build/cache',ZIG_LOCAL_CACHE_DIR=P+'/build/cache')
-r=subprocess.run([ZIG,'cc','-target','x86_64-windows-gnu','-std=c23','-O2','-s','-municode','-Wl,--subsystem,windows','app/app.c','build/app.rc','-o','dist/Bug Cam GX.exe','-lgdi32','-lcomdlg32','-lshell32','-lole32','-lmsimg32','-Wno-microsoft-cast'],env=e)
+r=subprocess.run([ZIG,'cc','-target','x86_64-windows-gnu','-std=c23','-O2','-s','-municode','-Wl,--subsystem,windows','app/app.c','build/app.rc','-o','dist/Bug Cam GX.exe','-lgdi32','-lcomdlg32','-lshell32','-lole32','-lmsimg32','-lwinhttp','-lbcrypt','-Wno-microsoft-cast'],env=e)
 if r.returncode:raise SystemExit(1)
 print('dist/Bug Cam GX.exe',os.path.getsize('dist/Bug Cam GX.exe'))

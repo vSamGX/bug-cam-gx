@@ -7,6 +7,8 @@
 #include <shlobj.h>
 #include <shellapi.h>
 #include <tlhelp32.h>
+#include <winhttp.h>
+#include <bcrypt.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,6 +21,8 @@ typedef unsigned char u8; typedef unsigned u32; typedef unsigned long long u64; 
 #define PATH 1024
 #define DISC 1459978240ull
 #define MAXF 400
+static const W TITLE[] = L"Bug Cam GX v0.3.0"; /* the only place with the version number */
+#define VERSION (TITLE + 11)
 static W err[1200], HOME[PATH];
 static int fail(const W *f, ...) { va_list a; va_start(a, f); _vsnwprintf(err, 1199, f, a); va_end(a); return 0; }
 static u32 be(const u8 *p) { return (u32)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
@@ -218,14 +222,61 @@ static void seekDol(const W *dir, int depth) { WIN32_FIND_DATAW x; W p[PATH]; HA
 static void findDol(void) { W p[PATH]; int c; static const int K[] = {CSIDL_DESKTOPDIRECTORY, CSIDL_PERSONAL, CSIDL_PROGRAM_FILES, CSIDL_LOCAL_APPDATA}; for (c = 0; c < 4; c++) if (SHGetFolderPathW(0, K[c], 0, 0, p) == S_OK) seekDol(p, 0);
     if (SHGetFolderPathW(0, CSIDL_PROFILE, 0, 0, p) == S_OK) { wcscat(p, L"\\Downloads"); seekDol(p, 0); } for (c = 'C'; c <= 'Z'; c++) { _snwprintf(p, PATH - 1, L"%lc:", c); wcscat(p, L"\\"); if (GetDriveTypeW(p) == DRIVE_FIXED) { p[2] = 0; seekDol(p, 0); } } }
 
+/* ---------- updates: only when the button is clicked. Reads download/version.txt on the project's GitHub page: version, size and SHA-256 of the zip ---------- */
+#ifndef UPDATE_HOST
+#define UPDATE_HOST L"raw.githubusercontent.com"
+#define UPDATE_PORT 443
+#define UPDATE_PATH L"/vSamGX/bug-cam-gx/main/download/"
+#define UPDATE_FLAGS WINHTTP_FLAG_SECURE
+#endif
+static u8 *fetch(const W *name, u32 max, u32 *len) {
+    HINTERNET s = WinHttpOpen(L"BugCamGX", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, 0, 0, 0), c = 0, r = 0; W path[300]; u8 *b = 0; DWORD code = 0, z = sizeof code, got; int ok = 0; *len = 0;
+    _snwprintf(path, 299, L"%ls%ls", UPDATE_PATH, name); path[299] = 0;
+    if (s) { WinHttpSetTimeouts(s, 10000, 10000, 15000, 15000); c = WinHttpConnect(s, UPDATE_HOST, UPDATE_PORT, 0); }
+    if (c) r = WinHttpOpenRequest(c, L"GET", path, 0, 0, 0, UPDATE_FLAGS | WINHTTP_FLAG_REFRESH);
+    if (r && WinHttpSendRequest(r, 0, 0, 0, 0, 0, 0) && WinHttpReceiveResponse(r, 0) && WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, 0, &code, &z, 0) && code == 200 && (b = malloc(max + 1)))
+        for (;;) { if (!WinHttpReadData(r, b + *len, max + 1 - *len, &got)) break; if (!got) { ok = 1; break; } *len += got; if (*len > max) break; }
+    if (r) WinHttpCloseHandle(r); if (c) WinHttpCloseHandle(c); if (s) WinHttpCloseHandle(s);
+    if (!ok) { free(b); return 0; }
+    b[*len] = 0; return b;
+}
+static struct { int v[3]; u32 size; char hash[65]; } newest;
+static int number3(const char *s, int *v) { return sscanf(s, "v%d.%d.%d", v, v + 1, v + 2) == 3; }
+static int updateLook(void) { /* 0 trouble, 1 up to date, 2 there is a newer one */
+    u32 n; char *t = (char *)fetch(L"version.txt", 400, &n), own[40]; int me[3], i, ok; if (!t) return fail(L"The GitHub page could not be reached. Check your internet connection and try again.");
+    ok = number3(t, newest.v) && sscanf(t, "%*s %u %64[0-9a-f]", &newest.size, newest.hash) == 2 && strlen(newest.hash) == 64 && newest.size < 60000000; free(t); if (!ok) return fail(L"The version information on the GitHub page could not be read. Try again later.");
+    WideCharToMultiByte(CP_UTF8, 0, VERSION, -1, own, 40, 0, 0); number3(own, me);
+    for (i = 0; i < 3; i++) if (newest.v[i] != me[i]) return newest.v[i] > me[i] ? 2 : 1;
+    return 1;
+}
+static int sameHash(const u8 *b, u32 n, const char *want) { BCRYPT_ALG_HANDLE a; u8 h[32]; char t[65]; int i, ok; if (BCryptOpenAlgorithmProvider(&a, BCRYPT_SHA256_ALGORITHM, 0, 0)) return 0; ok = !BCryptHash(a, 0, 0, (u8 *)b, n, h, 32); BCryptCloseAlgorithmProvider(a, 0); for (i = 0; i < 32; i++) sprintf(t + 2 * i, "%02x", h[i]); return ok && !strcmp(t, want); }
+static void updateDir(W *d) { _snwprintf(d, PATH - 1, L"%ls\\update", HOME); d[PATH - 1] = 0; }
+static void updateTidy(void) { W d[PATH]; int i; updateDir(d); if (GetFileAttributesW(d) == INVALID_FILE_ATTRIBUTES) return; for (i = 0; i < 20; i++) { wipe(d); if (RemoveDirectoryW(d)) return; Sleep(100); } } /* the old program may still be closing */
+static int updateGet(void) { /* download, check, put in this program's place. The old one stays until the new one runs */
+    W d[PATH], zip[PATH], fresh[PATH], old[PATH], self[PATH], cmd[PATH * 3], sys[MAX_PATH]; u32 n; FILE *f; int ok; u8 *b = fetch(L"Bug-Cam-GX.zip", newest.size, &n), mz[2] = {0};
+    if (!b) return fail(L"The download did not work. Nothing was changed. Try again later.");
+    if (n != newest.size || !sameHash(b, n, newest.hash)) { free(b); return fail(L"The download was not complete, or the page is just being updated. Nothing was changed. Try again in a few minutes."); }
+    CreateDirectoryW(HOME, 0); updateDir(d); wipe(d); CreateDirectoryW(d, 0); _snwprintf(zip, PATH - 1, L"%ls\\new.zip", d); _snwprintf(fresh, PATH - 1, L"%ls\\Bug Cam GX\\Bug Cam GX.exe", d); _snwprintf(old, PATH - 1, L"%ls\\old.exe", d);
+    f = _wfopen(zip, L"wb"); ok = f && fwrite(b, 1, n, f) == n; if (f && fclose(f)) ok = 0; free(b); if (!ok) return fail(L"The download could not be saved. Is the disk full, or the folder protected? Nothing was changed.");
+    GetSystemDirectoryW(sys, MAX_PATH); _snwprintf(cmd, PATH * 3 - 1, L"\"%ls\\tar.exe\" -xf \"%ls\" -C \"%ls\"", sys, zip, d);
+    if (run(cmd, d, 1) || !(f = _wfopen(fresh, L"rb"))) return fail(L"The download could not be unzipped. Nothing was changed.");
+    ok = fread(mz, 1, 2, f) == 2 && mz[0] == 'M' && mz[1] == 'Z'; fclose(f); if (!ok) return fail(L"The download does not hold the program. Nothing was changed.");
+    GetModuleFileNameW(0, self, PATH); if (!MoveFileExW(self, old, 0)) return fail(L"This program could not be replaced. Move it to a folder of your own, such as Documents, and try again.");
+    if (!MoveFileExW(fresh, self, MOVEFILE_COPY_ALLOWED)) { MoveFileExW(old, self, 0); return fail(L"The new version could not be put in place. The old one is still here."); }
+    return 1;
+}
+static int updateStart(void) { W self[PATH], cmd[PATH + 4]; int i; GetModuleFileNameW(0, self, PATH); _snwprintf(cmd, PATH + 3, L"\"%ls\"", self); for (i = 0; i < 30; i++) { if (!run(cmd, 0, 0)) return 1; Sleep(500); } return 0; } /* a virus scanner may hold a new file for a moment */
+
 /* ---------- the window ---------- */
-enum { B_ISO = 10, B_DOL, B_FOLDER, B_ZIP, B_CLEAR, B_START, B_MAKE };
+enum { B_ISO = 10, B_DOL, B_FOLDER, B_ZIP, B_CLEAR, B_START, B_MAKE, B_UPDATE };
 static HWND win; static HFONT big, mid, small_; static int dpi = 96, busy, hot; static W status[1200] = L"", target[PATH]; static int statusBad;
 static int S(int v) { return MulDiv(v, dpi, 96); }
 static void tell(const W *s, int bad) { wcsncpy(status, s, 1199); statusBad = bad; InvalidateRect(win, 0, 0); }
-static void sync(void) { int i; for (i = B_ISO; i <= B_MAKE; i++) EnableWindow(GetDlgItem(win, i), !busy && !(i == B_CLEAR && !nMods) && !((i == B_START || i == B_MAKE) && !ISO[0]) && !((i == B_FOLDER || i == B_ZIP) && nMods >= 16)); InvalidateRect(win, 0, 0); }
+static void sync(void) { int i; for (i = B_ISO; i <= B_UPDATE; i++) EnableWindow(GetDlgItem(win, i), !busy && !(i == B_CLEAR && !nMods) && !((i == B_START || i == B_MAKE) && !ISO[0]) && !((i == B_FOLDER || i == B_ZIP) && nMods >= 16)); InvalidateRect(win, 0, 0); }
 static DWORD WINAPI work(void *mode) {
     int ok; static W note[1200];
+    if (mode == (void *)2) { ok = updateLook(); PostMessageW(win, WM_APP + 1, ok, 0); return 0; }
+    if (mode == (void *)3) { ok = updateGet(); if (ok) ok = 1 + updateStart(); PostMessageW(win, WM_APP + 2, ok, 0); return 0; }
     if (mode) { percent = 0; ok = makeIso(ISO, target, MODS, nMods); if (ok) _snwprintf(note, 1199, L"The new ISO is ready: %ls", target); }
     else {
         W out[PATH], json[PATH], cmd[PATH * 3], dir[PATH], *q; _snwprintf(out, PATH - 1, L"%ls\\mod", HOME); ok = makePack(ISO, out, MODS, nMods, json);
@@ -236,6 +287,7 @@ static DWORD WINAPI work(void *mode) {
 }
 static int dolphinOpen(void) { PROCESSENTRY32W e = {sizeof e}; int n = 0; HANDLE h = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0); if (h == INVALID_HANDLE_VALUE) return 0; if (Process32FirstW(h, &e)) do n += !_wcsicmp(e.szExeFile, L"Dolphin.exe"); while (Process32NextW(h, &e)); CloseHandle(h); return n; }
 static void go(int iso) { if (busy) return; busy = 1; percent = -1; tell(iso ? L"Making the ISO..." : L"Getting ready...", 0); sync(); if (iso) SetTimer(win, 1, 200, 0); CloseHandle(CreateThread(0, 0, work, (void *)(INT_PTR)iso, 0, 0)); }
+static void later(int mode, const W *s) { busy = 1; percent = -1; tell(s, 0); sync(); CloseHandle(CreateThread(0, 0, work, (void *)(INT_PTR)mode, 0, 0)); }
 static int pick(W *p, const W *filter, const W *title, int saveIt) { OPENFILENAMEW o = {sizeof o}; W b[PATH] = L""; if (saveIt) wcscpy(b, L"F-Zero GX Bug Cam.iso"); o.hwndOwner = win; o.lpstrFilter = filter; o.lpstrFile = b; o.nMaxFile = PATH; o.lpstrTitle = title; o.lpstrDefExt = saveIt ? L"iso" : 0; o.Flags = OFN_NOCHANGEDIR | OFN_HIDEREADONLY | (saveIt ? OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST : OFN_FILEMUSTEXIST); if (!(saveIt ? GetSaveFileNameW(&o) : GetOpenFileNameW(&o))) return 0; wcscpy(p, b); return 1; }
 static void setIso(const W *p) { Disc d; if (!discOpen(&d, p)) { tell(err, 1); return; } discClose(&d); wcscpy(ISO, p); save(); tell(L"Ready.", 0); sync(); }
 static void addMod(const W *p) { int i; for (i = 0; i < nMods; i++) if (!_wcsicmp(MODS[i], p)) return; if (nMods < 16) { wcscpy(MODS[nMods++], p); save(); tell(L"Added.", 0); sync(); } }
@@ -256,6 +308,7 @@ static void draw(HDC h) {
     if (!nMods) words(h, small_, PALE, 32, 244, 454, 80, L"To look at your own tracks, add the Studio's export folder or a mod pack zip. They appear at the end of the track list.", DT_WORDBREAK);
     for (i = 0; i < nMods && i < 4; i++) { if (i == 3 && nMods > 4) _snwprintf(l, 2399, L"and %d more", nMods - 3); else wcscpy(l, MODS[i]); words(h, small_, RGB(235, 240, 250), 32, 242 + i * 21, 454, 21, l, DT_SINGLELINE | DT_VCENTER | DT_PATH_ELLIPSIS); }
     wcscpy(l, status); if (busy && percent >= 0) _snwprintf(l, 2399, L"Making the ISO: %d %%", percent); words(h, small_, statusBad ? RGB(255, 140, 120) : RGB(235, 240, 250), 24, 412, 592, 78, l, DT_WORDBREAK);
+    words(h, small_, PALE, 24, 498, 300, 26, VERSION, DT_VCENTER | DT_SINGLELINE);
 }
 static void button(DRAWITEMSTRUCT *d) {
     W t[40]; RECT r = d->rcItem; int off = d->itemState & ODS_DISABLED, down = d->itemState & ODS_SELECTED, main = d->CtlID == B_START, on = d->itemState & ODS_FOCUS || hot == (int)d->CtlID; COLORREF e = off ? RGB(50, 66, 90) : main || on ? GOLD : CYAN; HBRUSH b;
@@ -270,12 +323,16 @@ static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM l) {
     case WM_SETCURSOR: { int i = GetDlgCtrlID((HWND)a); if (i != hot) { int z = hot; hot = i; if (z) InvalidateRect(GetDlgItem(w, z), 0, 0); if (i) InvalidateRect(GetDlgItem(w, i), 0, 0); } break; }
     case WM_TIMER: { RECT r = {0, S(406), S(640), S(500)}; InvalidateRect(w, &r, 0); return 0; }
     case WM_APP: if (halt) { DestroyWindow(w); return 0; } busy = 0; percent = -1; KillTimer(w, 1); tell((W *)l, !a); sync(); return 0;
+    case WM_APP + 1: { W q[400]; busy = 0; if (halt) { DestroyWindow(w); return 0; } sync(); if (!a) tell(err, 1); else if (a == 1) { _snwprintf(q, 399, L"You have the newest version, %ls.", VERSION); tell(q, 0); }
+        else { _snwprintf(q, 399, L"Version v%d.%d.%d is available. You have %ls.\n\nUpdate now? Bug Cam GX will close and open again. Your settings stay.", newest.v[0], newest.v[1], newest.v[2], VERSION); tell(L"There is a newer version.", 0); if (MessageBoxW(w, q, L"Bug Cam GX", MB_YESNO | MB_ICONQUESTION) == IDYES) later(3, L"Downloading the new version..."); } return 0; }
+    case WM_APP + 2: busy = 0; if (a == 2) { DestroyWindow(w); return 0; } sync(); if (!a) tell(err, 1); else tell(L"The new version is in place. Close this window and start Bug Cam GX again.", 0); return 0;
     case WM_DROPFILES: { W p[PATH]; UINT i, n = DragQueryFileW((HDROP)a, ~0u, 0, 0); if (!busy) for (i = 0; i < n; i++) if (DragQueryFileW((HDROP)a, i, p, PATH)) drop(p); DragFinish((HDROP)a); return 0; }
     case WM_COMMAND: { W p[PATH]; if (busy) return 0; switch (LOWORD(a)) {
         case B_ISO: if (pick(p, L"GameCube disc image (*.iso; *.gcm)\0*.iso;*.gcm\0All files\0*.*\0", L"Choose your Japanese F-Zero GX ISO", 0)) setIso(p); break;
         case B_DOL: if (pick(p, L"Dolphin.exe\0*.exe\0", L"Choose Dolphin.exe", 0)) { wcscpy(DOL, p); save(); sync(); } break;
         case B_ZIP: if (pick(p, L"Mod pack (*.zip)\0*.zip\0", L"Choose a mod pack made with GX Track Texture Studio", 0)) addMod(p); break;
         case B_FOLDER: { BROWSEINFOW b = {0}; LPITEMIDLIST q; b.hwndOwner = w; b.lpszTitle = L"Choose the Studio's export folder"; b.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE; q = SHBrowseForFolderW(&b); if (q) { if (SHGetPathFromIDListW(q, p)) addMod(p); CoTaskMemFree(q); } break; }
+        case B_UPDATE: later(2, L"Looking for a newer version..."); break;
         case B_CLEAR: nMods = 0; save(); tell(L"The edits were taken off the list. Your files are still there.", 0); sync(); break;
         case B_START: if (!there(DOL)) { tell(L"Choose Dolphin.exe first. You can get Dolphin at dolphin-emu.org.", 1); break; }
             if (dolphinOpen() && MessageBoxW(w, L"Dolphin is already open. A GameCube controller adapter only works in one Dolphin at a time, so your controller may do nothing in the new window.\n\nClose the open Dolphin first, then press OK.", L"Bug Cam GX", MB_OKCANCEL | MB_ICONINFORMATION) != IDOK) break;
@@ -288,16 +345,16 @@ static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM l) {
 }
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR line, int show) {
     int n, i; W **v = CommandLineToArgvW(GetCommandLineW(), &n), *q; MSG m; WNDCLASSW c = {0}; RECT r; HDC h;
-    static const struct { int id, x, y, w, t; const W *s; } BT[] = {{B_ISO, 504, 106, 112, 30, L"Choose..."}, {B_DOL, 504, 172, 112, 30, L"Choose..."}, {B_FOLDER, 504, 238, 112, 28, L"Add folder..."}, {B_ZIP, 504, 270, 112, 28, L"Add zip..."}, {B_CLEAR, 504, 302, 112, 28, L"Clear"}, {B_START, 24, 348, 380, 48, L"START IN DOLPHIN"}, {B_MAKE, 416, 348, 200, 48, L"Make a new ISO..."}};
+    static const struct { int id, x, y, w, t; const W *s; } BT[] = {{B_ISO, 504, 106, 112, 30, L"Choose..."}, {B_DOL, 504, 172, 112, 30, L"Choose..."}, {B_FOLDER, 504, 238, 112, 28, L"Add folder..."}, {B_ZIP, 504, 270, 112, 28, L"Add zip..."}, {B_CLEAR, 504, 302, 112, 28, L"Clear"}, {B_START, 24, 348, 380, 48, L"START IN DOLPHIN"}, {B_MAKE, 416, 348, 200, 48, L"Make a new ISO..."}, {B_UPDATE, 456, 498, 160, 26, L"Check for updates"}};
     GetModuleFileNameW(0, HOME, PATH - 40); q = wcsrchr(HOME, L'\\'); if (q) { wcscpy(q + 1, L"Debug Cam GX data"); /* the folder of versions before the new name is used on */ if (GetFileAttributesW(HOME) == INVALID_FILE_ATTRIBUTES) wcscpy(q + 1, L"Bug Cam GX data"); }
     if (n > 3 && (!wcscmp(v[1], L"--pack") || !wcscmp(v[1], L"--iso"))) { W js[PATH]; int ok; CreateDirectoryW(HOME, 0); for (i = 4; i < n && nMods < 16; i++) wcsncpy(MODS[nMods++], v[i], PATH - 1); ok = v[1][2] == 'p' ? makePack(v[2], v[3], MODS, nMods, js) : makeIso(v[2], v[3], MODS, nMods); if (!ok) { HANDLE o = GetStdHandle(STD_ERROR_HANDLE); char b[2400]; DWORD z; int k = WideCharToMultiByte(CP_UTF8, 0, err, -1, b, 2400, 0, 0); if (k > 0) WriteFile(o, b, k - 1, &z, 0); } return !ok; }
     SetProcessDPIAware(); CoInitializeEx(0, COINIT_APARTMENTTHREADED); h = GetDC(0); dpi = GetDeviceCaps(h, LOGPIXELSX); ReleaseDC(0, h);
     big = CreateFontW(-S(26), 0, 0, 0, 700, 0, 0, 0, 0, 0, 0, 5, 0, L"Bahnschrift"); mid = CreateFontW(-S(15), 0, 0, 0, 600, 0, 0, 0, 0, 0, 0, 5, 0, L"Segoe UI"); small_ = CreateFontW(-S(13), 0, 0, 0, 400, 0, 0, 0, 0, 0, 0, 5, 0, L"Segoe UI");
     c.lpfnWndProc = proc; c.hInstance = inst; c.lpszClassName = L"DebugCamGX"; c.hCursor = LoadCursor(0, IDC_ARROW); c.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1)); RegisterClassW(&c);
-    r.left = r.top = 0; r.right = S(640); r.bottom = S(500); AdjustWindowRect(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, 0);
-    win = CreateWindowExW(WS_EX_ACCEPTFILES, c.lpszClassName, L"Bug Cam GX v0.2.0", WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, 0, 0, inst, 0);
-    for (i = 0; i < 7; i++) CreateWindowW(L"BUTTON", BT[i].s, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, S(BT[i].x), S(BT[i].y), S(BT[i].w), S(BT[i].t), win, (HMENU)(INT_PTR)BT[i].id, inst, 0);
-    load(); if (!DOL[0]) findDol(); wcscpy(status, ISO[0] ? L"Ready." : L"Choose your ISO to begin. It is only read, never changed."); for (i = 1; i < n; i++) drop(v[i]); sync(); ShowWindow(win, show); 
+    r.left = r.top = 0; r.right = S(640); r.bottom = S(536); AdjustWindowRect(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, 0);
+    win = CreateWindowExW(WS_EX_ACCEPTFILES, c.lpszClassName, TITLE, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, 0, 0, inst, 0);
+    for (i = 0; i < 8; i++) CreateWindowW(L"BUTTON", BT[i].s, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, S(BT[i].x), S(BT[i].y), S(BT[i].w), S(BT[i].t), win, (HMENU)(INT_PTR)BT[i].id, inst, 0);
+    updateTidy(); load(); if (!DOL[0]) findDol(); wcscpy(status, ISO[0] ? L"Ready." : L"Choose your ISO to begin. It is only read, never changed."); for (i = 1; i < n; i++) drop(v[i]); sync(); ShowWindow(win, show); 
     while (GetMessageW(&m, 0, 0, 0) > 0) if (!IsDialogMessageW(win, &m)) { TranslateMessage(&m); DispatchMessageW(&m); }
     return 0;
 }

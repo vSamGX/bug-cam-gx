@@ -6,7 +6,7 @@ typedef struct { Key k[KEYS]; s32 n, track; } Path;    /* a path belongs to the 
 static Path paths[PATHS];
 s32 pathAt, sel, playing, playSeg, loopOn, straightOn, softOn = 1, showOn = 1;
 f32 playT;
-static s32 zUsed, sure;
+static s32 zUsed = 1, sure, heldFor;
 static char line[64];
 /* the game's font has no point */
 static void tenths(char *s, f32 v) { s32 t = (s32)(v * 10 + 0.5f); if (t % 10) sprintf(s, "%d SEC %d TENTHS", t / 10, t % 10); else sprintf(s, "%d SEC", t / 10); }
@@ -124,13 +124,13 @@ static s32 zKeys(Pad *p) {
         else if (b & DOWN) addTime(-0.5f);
         return 1;
     }
-    if (p->released.buttons & Z && !zUsed) addKey();
+    if (p->released.buttons & Z && !zUsed) { zUsed = 1; if (heldFor < 30) addKey(); } /* a long hold was only a look at the list */
     return 0;
 }
 
 /* ---------- the menu page ---------- */
 enum { K_PLAY, K_SLOT, K_SEL, K_ADD, K_MOVE, K_DEL, K_SEC, K_ALL, K_EVEN, K_STYLE, K_SOFT, K_LOOP, K_SHOW, K_CLEAR, K_COUNT };
-static const char *const KLABEL[K_COUNT] = {"PLAY PATH", "PATH", "KEYFRAME", "ADD KEYFRAME HERE", "MOVE KEYFRAME HERE", "DELETE KEYFRAME", "SECONDS TO THE NEXT", "SECONDS IN TOTAL", "EVEN OUT THE SPEED", "PATH SHAPE", "SOFT START AND STOP", "REPEAT", "SHOW PATH", "DELETE WHOLE PATH"};
+static const char *const KLABEL[K_COUNT] = {"PLAY PATH", "PATH", "KEYFRAME", "ADD KEYFRAME HERE", "MOVE KEYFRAME HERE", "DELETE KEYFRAME", "TIME TO THE NEXT", "TIME IN TOTAL", "EVEN OUT THE SPEED", "PATH SHAPE", "SOFT START, STOP", "REPEAT", "SHOW PATH", "DELETE WHOLE PATH"};
 s32 kitem;
 static void pathKeys(Pad *p) {
     s32 b = keys(), d = b & RIGHT ? 1 : b & LEFT ? -1 : 0, ok = p->pressed.buttons & A;
@@ -154,31 +154,26 @@ static void pathKeys(Pad *p) {
     }
 }
 static void pathText(void) {
-    static const char *const FOOT[K_COUNT] = {"A: PLAY   A OR B STOPS IT", "LEFT RIGHT: CHOOSE", "LEFT RIGHT: LOOK THROUGH IT", "A: ADD AFTER THE CHOSEN ONE", "A: PUT THE CHOSEN ONE HERE", "A: DELETE THE CHOSEN ONE", "LEFT RIGHT: CHANGE", "LEFT RIGHT: CHANGE", "A: SAME SPEED ALL THE WAY", "LEFT RIGHT: CHANGE", "LEFT RIGHT: CHANGE", "LEFT RIGHT: CHANGE", "LEFT RIGHT: CHANGE", "A: DELETE"};
-    char s[64]; s32 i; f32 y = 90;
-    text(70, 60, &GOLD, 1, 0, "CAMERA PATH");
-    for (i = 0; i < K_COUNT; i++, y += 21.5f) {
+    static const u8 KIND[K_COUNT] = {V_DO, V_LIST, V_LIST, V_DO, V_DO, V_DO, V_LIST, V_LIST, V_DO, V_LIST, V_SWITCH, V_SWITCH, V_SWITCH, V_DO};
+    char s[64]; s32 i; f32 y = 78;
+    panel("CAMERA PATH", 1, 408);
+    for (i = 0; i < K_COUNT; i++, y += 24) {
         s[0] = 0;
         switch (i) {
         case K_SLOT: sprintf(s, "%d  %s", pathAt + 1, !P->n ? "EMPTY" : P->track == loaded ? "" : nameOf(P->track)); break;
-        case K_SEL: if (P->n) sprintf(s, "%d OF %d", sel + 1, P->n); else sprintf(s, "NONE"); break;
+        case K_SEL: if (P->n) sprintf(s, "%d OF %d", sel + 1, P->n); else sprintf(s, "NONE YET"); break;
         case K_SEC: if (P->n && (loopOn || sel < P->n - 1)) tenths(s, P->k[sel].sec); else sprintf(s, P->n ? "LAST ONE" : ""); break;
         case K_ALL: if (legs()) tenths(s, total()); break;
         case K_STYLE: sprintf(s, straightOn ? "STRAIGHT" : "SMOOTH"); break;
-        case K_SOFT: sprintf(s, softOn ? "ON" : "OFF"); break;
-        case K_LOOP: sprintf(s, loopOn ? "ON" : "OFF"); break;
-        case K_SHOW: sprintf(s, showOn ? "ON" : "OFF"); break;
-        case K_CLEAR: if (sure) sprintf(s, "PRESS A AGAIN"); break;
+        case K_CLEAR: if (sure) { sprintf(s, "PRESS A AGAIN"); } break;
         }
-        text(70, y, i == kitem ? &GOLD : &WHITE, 0.75f, 0, KLABEL[i]); text(340, y, i == kitem ? &GOLD : &CYAN, 0.75f, 0, s);
+        row(y, i == kitem, KIND[i], KLABEL[i], s, i == K_SOFT ? softOn : i == K_LOOP ? loopOn : showOn);
     }
-    sprintf(line, "%s   B: BACK", FOOT[kitem]); text(70, 400, &GREY, 0.65f, 0, line);
+    foot(426, KIND[kitem], 0);
 }
 
 /* ---------- lines in the world ---------- */
 static f32 world[12]; /* the scene's camera matrix: rows right, up, back */
-#define FIFO (*(volatile union { f32 f; u32 w; } *)0xCC008000)
-static void dot(f32 x, f32 y, f32 z, u32 c) { FIFO.f = x; FIFO.f = y; FIFO.f = z; FIFO.w = c; }
 static void dotv(const Vec *v, u32 c) { dot(v->x, v->y, v->z, c); }
 static void keepCamera(void) { s32 i; const f32 *m = (const f32 *)(lbl_801A6D00 + 48); for (i = 0; i < 12; i++) world[i] = m[i]; }
 static void number(const Vec *at, f32 size, s32 n, u32 c) { /* seven-segment digits that face the camera */

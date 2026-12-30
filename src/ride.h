@@ -178,40 +178,43 @@ static void rideDraw(f32 fov) {
 
 /* ---------- the menu page ---------- */
 enum { R_CAR, R_WAY, R_SNAP, R_DRIVE, R_SPEED, R_EYE, R_LINE, R_BACK, R_COUNT };
-static const char *const RLABEL[R_COUNT] = {"MACHINE", "DRIVES ALONG", "LOW POINTS", "DRIVING", "SPEED", "CAMERA", "DRIVING LINE", "BACK TO START LINE"};
+static const char *const RLABEL[R_COUNT] = {"MACHINE", "DRIVES ALONG", "LOW POINTS", "DRIVING", "SPEED", "CAMERA", "DRIVING LINE", "MACHINE TO START LINE"};
 s32 ritem, pick = 6, newCar;
+static void nextEye(s32 d) { s32 was = eye; eye = step(eye, d, E_COUNT); if (was && (eye == E_FREE || eye == E_WATCH)) { view.roll = 0; view.fov = 55; halt(); } if (eye) view.fov = 55; if (eye == E_RIDE) relHome(); }
 static void rideKeys(Pad *p) {
     s32 b = keys(), d = b & RIGHT ? 1 : b & LEFT ? -1 : 0, ok = p->pressed.buttons & A;
     if (b & (UP | DOWN)) ritem = step(ritem, b & UP ? -1 : 1, R_COUNT);
     if (p->pressed.buttons & B) { page = 0; return; }
     switch (ritem) {
-    case R_CAR: if (d) pick = step(pick + 1, d, 42) - 1; if (ok) { if (pick != machine) { machine = pick; newCar = 3; } else menuOpen = 0; } break;
+    case R_CAR: { s32 j = leap(p), q; for (q = 0; j && q < 5; q++) pick = step(pick + 1, j, 42) - 1; } if (d) pick = step(pick + 1, d, 42) - 1; if (ok) { if (pick != machine) { machine = pick; newCar = 3; } else menuOpen = 0; } break;
     case R_WAY: if (d || ok) { route = step(route, d ? d : 1, 9); if (route) { pathAt = (route - 1) & 3; sel = paths[pathAt].n ? paths[pathAt].n - 1 : 0; } } break;
     case R_SNAP: if (d || ok) snapOn ^= 1; break;
     case R_DRIVE: if (d || ok) driving ^= 1; break;
     case R_SPEED: driveAt = (s32)clamp(driveAt + d, 1, 30); break;
-    case R_EYE: if (d || ok) { s32 was = eye; eye = step(eye, d ? d : 1, E_COUNT); if (was && (eye == E_FREE || eye == E_WATCH)) { view.roll = 0; view.fov = 55; halt(); } if (eye) view.fov = 55; if (eye == E_RIDE) relHome(); } break;
+    case R_EYE: if (d || ok) nextEye(d ? d : 1); break;
     case R_LINE: if (d || ok) lineOn ^= 1; break;
     case R_BACK: if (ok) rideAt = 0; break;
     }
 }
 static void rideText(void) {
-    static const char *const FOOT[R_COUNT] = {"LEFT RIGHT: CHOOSE   A: PUT IT ON THE TRACK", "FLY AND TAP Z TO PLACE POINTS", "POINTS UNDER 20 METRES HIGH", "LEFT RIGHT: CHANGE", "LEFT RIGHT: CHANGE", "LEFT RIGHT: CHANGE", "LEFT RIGHT: CHANGE", "A: START AGAIN"};
-    char s[64]; s32 i; f32 y = 100;
-    text(70, 60, &GOLD, 1, 0, "MACHINE ON THE TRACK");
-    for (i = 0; i < R_COUNT; i++, y += 26) {
+    static const u8 KIND[R_COUNT] = {V_LIST, V_LIST, V_SWITCH, V_SWITCH, V_LIST, V_LIST, V_SWITCH, V_DO};
+    char s[64]; s32 i; f32 y = 78;
+    panel("MACHINE", 1, 268);
+    for (i = 0; i < R_COUNT; i++, y += 24) {
         s[0] = 0;
         switch (i) {
         case R_CAR: sprintf(s, "%s", pick < 0 ? "NONE" : MACHINE[pick]); break;
-        case R_WAY: if (!route) sprintf(s, "THE TRACK"); else sprintf(s, route > 4 ? "ONLY PATH %d%s" : "SHORTCUT %d%s", ((route - 1) & 3) + 1, routeOk ? "" : "  EMPTY"); break;
+        case R_WAY: if (!route) sprintf(s, "THE TRACK"); else sprintf(s, route > 4 ? "PATH %d%s" : "SHORTCUT %d%s", ((route - 1) & 3) + 1, routeOk ? "" : "  EMPTY"); break;
         case R_SNAP: sprintf(s, snapOn ? "ON THE ROAD" : "IN THE AIR"); break;
-        case R_DRIVE: sprintf(s, driving ? "ON" : "STOPPED"); break;
+        case R_DRIVE: sprintf(s, driving ? "GO" : "STOPPED"); break;
         case R_SPEED: sprintf(s, "%d KM/H", driveAt * 100); break;
         case R_EYE: sprintf(s, "%s", EYE[eye]); break;
-        case R_LINE: sprintf(s, lineOn ? "ON" : "OFF"); break;
         }
-        text(70, y, i == ritem ? &GOLD : &WHITE, 0.8f, 0, RLABEL[i]); text(300, y, i == ritem ? &GOLD : &CYAN, 0.8f, 0, s);
+        row(y, i == ritem, KIND[i], RLABEL[i], s, i == R_SNAP ? snapOn : i == R_DRIVE ? driving : lineOn);
     }
-    sprintf(s, "%s   B: BACK", FOOT[ritem]); text(70, 400, &GREY, 0.65f, 0, s);
-    if (!spots) text(70, 354, &GOLD, 0.65f, 0, "THIS TRACK HAS NO DRIVING LINE");
+    if (peek) return;
+    if (ritem == R_CAR && pick != machine) { f32 x = hint(70, 286, I_A, 0, "PUT IT ON THE TRACK"); x = hint(x, 286, I_Y, I_X, "5 AT ONCE"); hint(x, 286, I_B, 0, "BACK"); }
+    else if (ritem == R_WAY && route) { f32 x = hint(70, 286, I_SIDE, 0, "CHANGE"); hint(x, 286, I_Z, 0, "FLY AND TAP TO PLACE POINTS"); }
+    else foot(286, KIND[ritem], ritem == R_CAR ? 5 : 0);
+    if (!spots) text(70, 306, &GOLD, 0.65f, 0, "THIS TRACK HAS NO DRIVING LINE. PLACE A PATH");
 }

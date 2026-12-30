@@ -59,7 +59,8 @@ static void gateKeys(Pad *p) {
     if (gitem == G_SIZE) gateBig = (s32)clamp(gateBig + d, 1, 16);
     if (gateUp && gateSum) {
         s32 row, k; Gate *g; s8 *own = &gateUp[gatePick][3];
-        if (gitem == G_PICK && d) do { gatePick = step(gatePick, d, gateSum); g = gateAt(gatePick, &row, &k); } while (!g || (!k && lbl_1_bss_3BE0->rows[row].count > 1));
+        s32 jump = gitem == G_PICK ? leap(p) * 10 : 0, q = jump ? jump < 0 ? -jump : jump : 1; if (jump) d = jump < 0 ? -1 : 1;
+        if (gitem == G_PICK && d) while (q--) do { gatePick = step(gatePick, d, gateSum); g = gateAt(gatePick, &row, &k); } while (!g || (!k && lbl_1_bss_3BE0->rows[row].count > 1));
         if (gitem == G_PICK && ok && (g = gateAt(gatePick, &row, &k))) { Vec u, f, z = {0, 0, 0}; u.x = gateUp[gatePick][0]; u.y = gateUp[gatePick][1]; u.z = gateUp[gatePick][2]; u = unit(u); f = unit(less(g->pos1, g->pos0)); if (inner(f, f) < 0.5f) f = along(z, g->dir0, 1); eye = 0; halt(); look(along(along(g->pos0, f, -110), u, 45), along(f, u, -0.3f), u); view.fov = 60; }
         if (gitem == G_OWN && d) { s32 v = *own ? *own : gateBig; v += d * (v + (d < 0 ? -1 : 0) >= 16 ? 4 : 1); *own = (s8)(v < 1 ? 1 : v > 120 ? 120 : v); if (!gateShow) gateShow = 1; }
         if (gitem == G_OWN && ok) *own = 0;
@@ -68,17 +69,24 @@ static void gateKeys(Pad *p) {
     if (gitem == G_NUM && (d || ok)) gateNums ^= 1;
     if (gitem == G_HAZ && (d || ok)) hazardOn ^= 1;
 }
+static void gatePickNear(void) { /* choosing starts at the nearest one */
+    s32 n, row, k, b = gatePick; f32 l = 1e12f; if (!gateUp || !gateSum) return;
+    for (n = 0; n < gateSum; n++) { Gate *g = gateAt(n, &row, &k); Vec d; f32 q; if (!g || (!k && lbl_1_bss_3BE0->rows[row].count > 1)) continue; d = less(g->pos0, view.pos); q = inner(d, d); if (q < l) { l = q; b = n; } }
+    gatePick = b;
+}
 static void gateText(void) {
-    static const char *const FOOT[G_COUNT] = {"LEFT RIGHT: CHANGE", "LEFT RIGHT: CHANGE", "LEFT RIGHT: CHOOSE   A: FLY THERE", "LEFT RIGHT: CHANGE   A: RESET", "A: CLEAR ALL OWN SIZES", "LEFT RIGHT: CHANGE", "LEFT RIGHT: CHANGE"};
-    char s[64]; s32 i, row = 0, k = 0, own = gateUp && gateSum ? gateUp[gatePick][3] : 0; f32 y = 100; if (gateUp && gateSum) gateAt(gatePick, &row, &k);
-    text(70, 60, &GOLD, 1, 0, "MARKERS");
-    for (i = 0; i < G_COUNT; i++, y += 26) {
-        s[0] = 0; if (i == G_SAME) ; else if (i == G_PICK) { if (k) sprintf(s, "NUMBER %d  BRANCH %d", row, k); else sprintf(s, "NUMBER %d", row); } else if (i == G_OWN) sprintf(s, own ? "%d PERCENT" : "LIKE THE OTHERS", own * 25);
-        else if (i == G_SIZE) sprintf(s, "%d PERCENT", gateBig * 25); else if (i == G_NUM) sprintf(s, gateNums ? "ON" : "OFF"); else if (i == G_HAZ) sprintf(s, hazardOn ? "ON" : "OFF");
-        else if (!gateShow) sprintf(s, "OFF"); else if (gateShow == N(GATES) - 1) sprintf(s, "ALL"); else sprintf(s, "THE NEXT %d", GATES[gateShow]);
-        text(70, y, i == gitem ? &GOLD : &WHITE, 0.8f, 0, GLABEL[i]); text(330, y, i == gitem ? &GOLD : &CYAN, 0.8f, 0, s);
+    static const u8 KIND[G_COUNT] = {V_LIST, V_LIST, V_LIST, V_LIST, V_DO, V_SWITCH, V_SWITCH};
+    char s[64]; s32 i, r = 0, k = 0, own = gateUp && gateSum ? gateUp[gatePick][3] : 0; f32 y = 78, x; if (gateUp && gateSum) gateAt(gatePick, &r, &k);
+    panel("MARKERS", 1, 262);
+    for (i = 0; i < G_COUNT; i++, y += 24) {
+        s[0] = 0; if (i == G_PICK) { if (k) sprintf(s, "NUMBER %d  BRANCH %d", r, k); else sprintf(s, "NUMBER %d", r); } else if (i == G_OWN) sprintf(s, own ? "%d PERCENT" : "LIKE THE OTHERS", own * 25);
+        else if (i == G_SIZE) sprintf(s, "%d PERCENT", gateBig * 25);
+        else if (i == G_SHOW) { if (!gateShow) sprintf(s, "OFF"); else if (gateShow == N(GATES) - 1) sprintf(s, "ALL"); else sprintf(s, "THE NEXT %d", GATES[gateShow]); }
+        row(y, i == gitem, KIND[i], GLABEL[i], s, i == G_NUM ? gateNums : hazardOn);
     }
-    sprintf(s, "THIS TRACK HAS %d CHECKPOINTS", lbl_1_bss_3BE0 ? (s32)lbl_1_bss_3BE0->count : 0); text(70, 354, &WHITE, 0.65f, 0, s);
-    sprintf(s, "AND %d MINES, PLATES AND ROCKS", hazards); text(70, 374, &WHITE, 0.65f, 0, s);
-    sprintf(s, "%s   B: BACK", FOOT[gitem]); text(70, 400, &GREY, 0.65f, 0, s);
+    if (peek) return;
+    sprintf(s, "HERE: %d CHECKPOINTS, %d MINES, PLATES, ROCKS", lbl_1_bss_3BE0 ? (s32)lbl_1_bss_3BE0->count : 0, hazards); text(70, 250, &GREY, 0.6f, 0, s);
+    if (gitem == G_PICK) { x = hint(70, 279, I_SIDE, 0, "CHOOSE"); x = hint(x, 279, I_Y, I_X, "10 AT ONCE"); x = hint(x, 279, I_A, 0, "FLY THERE"); hint(x, 279, I_B, 0, "BACK"); }
+    else if (gitem == G_OWN) { x = hint(70, 279, I_SIDE, 0, "CHANGE"); x = hint(x, 279, I_A, 0, "RESET"); hint(x, 279, I_Z, 0, "HOLD: SEE TRACK"); }
+    else foot(279, KIND[gitem], 0);
 }
