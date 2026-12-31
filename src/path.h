@@ -6,11 +6,12 @@ typedef struct { Key k[KEYS]; s32 n, track; } Path;    /* a path belongs to the 
 static Path paths[PATHS];
 s32 pathAt, sel, playing, playSeg, loopOn, straightOn, softOn = 1, showOn = 1;
 f32 playT;
-static s32 zUsed = 1, sure, heldFor;
+static s32 zUsed = 1, sure, heldFor; extern s32 byKeys;
 static char line[64];
 /* the game's font has no point */
 static void tenths(char *s, f32 v) { s32 t = (s32)(v * 10 + 0.5f); if (t % 10) sprintf(s, "%d SEC %d TENTHS", t / 10, t % 10); else sprintf(s, "%d SEC", t / 10); }
 
+static void keep(s32 tag, s32 merge); /* undo.h: before every change */
 #define P (&paths[pathAt])
 static f32 wrap(f32 a) { while (a > PI) a -= 2 * PI; while (a < -PI) a += 2 * PI; return a; }
 static f32 root(f32 v) { union { f32 f; u32 i; } u; s32 i; if (v < 1e-12f) return 0; u.f = v; u.i = 0x1FBD1DF5 + (u.i >> 1); for (i = 0; i < 3; i++) u.f = 0.5f * (u.f + v / u.f); return u.f; }
@@ -44,17 +45,18 @@ static void addKey(void) { /* after the chosen one */
     s32 i, at = P->n ? sel + 1 : 0;
     if (!mine()) return;
     if (P->n >= KEYS) { say("THIS PATH IS FULL"); return; }
+    keep(1, 0);
     for (i = P->n; i > at; i--) P->k[i] = P->k[i - 1];
     P->k[at].v = view; P->k[at].sec = 3;
     if (at && at < P->n) { P->k[at].sec = P->k[at - 1].sec *= 0.5f; if (P->k[at].sec < 0.1f) P->k[at].sec = P->k[at - 1].sec = 0.1f; } /* in between: the whole keeps its length */
     P->n++; P->track = loaded; sel = at; tell("KEYFRAME %d ADDED");
 }
-static void moveKey(void) { if (!mine()) return; if (!P->n) { say("NO KEYFRAMES YET"); return; } P->k[sel].v = view; tell("KEYFRAME %d MOVED HERE"); }
+static void moveKey(void) { if (!mine()) return; if (!P->n) { say("NO KEYFRAMES YET"); return; } keep(2, 0); P->k[sel].v = view; tell("KEYFRAME %d MOVED HERE"); }
 static void dropKey(void) {
     s32 i;
     if (!mine()) return;
     if (!P->n) { say("NO KEYFRAMES YET"); return; }
-    tell("KEYFRAME %d DELETED");
+    keep(3, 0); tell("KEYFRAME %d DELETED");
     if (sel && sel < P->n - 1) P->k[sel - 1].sec += P->k[sel].sec;
     for (i = sel; i < P->n - 1; i++) P->k[i] = P->k[i + 1];
     P->n--; if (sel >= P->n) sel = P->n ? P->n - 1 : 0;
@@ -66,13 +68,13 @@ static void goKey(s32 d) {
 }
 static void addTime(f32 d) {
     if (!P->n || !mine()) return;
-    P->k[sel].sec = clamp(P->k[sel].sec + d, d > 0 && P->k[sel].sec < 0.45f ? 0.5f : 0.1f, 60);
+    keep(4, 1); P->k[sel].sec = clamp(P->k[sel].sec + d, d > 0 && P->k[sel].sec < 0.45f ? 0.5f : 0.1f, 60);
     tenths(line, P->k[sel].sec); say(line);
 }
 static void scaleTime(f32 d) {
     f32 t = total(), k; s32 i;
     if (t <= 0 || !mine()) return;
-    k = clamp(t + d, 0.1f * legs(), 60.0f * legs()) / t;
+    keep(5, 1); k = clamp(t + d, 0.1f * legs(), 60.0f * legs()) / t;
     for (i = 0; i < P->n; i++) P->k[i].sec = clamp(P->k[i].sec * k, 0.1f, 60);
 }
 static void evenSpeed(void) { /* the same total time, shared out by distance */
@@ -85,6 +87,7 @@ static void evenSpeed(void) { /* the same total time, shared out by distance */
         all += len[i];
     }
     if (all < 0.01f) return;
+    keep(6, 0);
     for (i = 0; i < legs(); i++) P->k[i].sec = clamp(t * len[i] / all, 0.1f, 60);
     say("SPEED EVENED OUT");
 }
@@ -150,7 +153,7 @@ static void pathKeys(Pad *p) {
     case K_SOFT: if (d || ok) softOn ^= 1; break;
     case K_LOOP: if (d || ok) loopOn ^= 1; break;
     case K_SHOW: if (d || ok) showOn ^= 1; break;
-    case K_CLEAR: if (ok) { if (sure) { P->n = sel = sure = 0; say("PATH DELETED"); } else if (P->n) sure = 1; } break;
+    case K_CLEAR: if (ok) { if (sure) { keep(7, 0); P->n = sel = sure = 0; say("PATH DELETED"); } else if (P->n) sure = 1; } break;
     }
 }
 static void pathText(void) {
@@ -165,7 +168,7 @@ static void pathText(void) {
         case K_SEC: if (P->n && (loopOn || sel < P->n - 1)) tenths(s, P->k[sel].sec); else sprintf(s, P->n ? "LAST ONE" : ""); break;
         case K_ALL: if (legs()) tenths(s, total()); break;
         case K_STYLE: sprintf(s, straightOn ? "STRAIGHT" : "SMOOTH"); break;
-        case K_CLEAR: if (sure) { sprintf(s, "PRESS A AGAIN"); } break;
+        case K_CLEAR: if (sure) { sprintf(s, byKeys ? "ONCE MORE" : "PRESS A AGAIN"); } break;
         }
         row(y, i == kitem, KIND[i], KLABEL[i], s, i == K_SOFT ? softOn : i == K_LOOP ? loopOn : showOn);
     }

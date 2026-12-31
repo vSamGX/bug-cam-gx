@@ -14,7 +14,7 @@ typedef struct { u32 a; const char *name; Model *model; f32 far; } Level;
 typedef struct { u32 a, n; Level *level; } Look;
 typedef struct { u32 flags, mode; Look *look; Vec p; u8 a[0x3C - 0x18]; f32 *place; } Thing; /* one object of the scenery */
 typedef struct { Vec p; u8 a[0x20 - 12]; u32 flags; } Trigger;
-typedef struct { u32 a, b; u32 count; GateRow *rows; u8 c[0x48 - 0x10]; u32 things, d, e; Thing *thing; u8 f[0xA4 - 0x58]; s32 triggers; Trigger *trigger; } Course;
+typedef struct { u32 a, b; u32 count; GateRow *rows; u8 c[0x48 - 0x10]; u32 things, d, e; Thing *thing; u8 f[0x7D - 0x58], open_, f2[0xA4 - 0x7E]; /* open_: does not close into a lap */ s32 triggers; Trigger *trigger; } Course;
 enum { LEFT = 1, RIGHT = 2, DOWN = 4, UP = 8, Z = 0x10, R = 0x20, L = 0x40, A = 0x100, B = 0x200, X = 0x400, Y = 0x800, START = 0x1000 };
 
 /* scenes */
@@ -71,5 +71,5 @@ extern void *lbl_1_data_2A92C[21];
 void fn_1_80058(s8 kind, void *entry), fn_1_584D4(void), fn_1_58854(void), fn_1_981C4(void), fn_1_982C4(void), fn_1_98230(void), BurnerDisp(void), CarCalcLight(void *), fn_1_81834(u8, s8, s8);
 Machine *fn_1_83070(void *calc, void *draw, MachineEntry *, u32 n); void fn_1_82724(void *calc, void *draw, MachineEntry *, u32 n, u32 mode), fn_1_85878(void), fn_1_22F90(Machine *, s32);
 MachineLook *fn_1_868C0(s32 index); s8 fn_1_84408(MachineLook *); s32 OSCheckHeap(s32);
-Frame *fn_1_14F04(void); void fn_1_17920(s32 row, f32 part, void *); s32 fn_1_17A9C(const Vec *); void lbl_8006DAEC(void), lbl_8006DB30(void);
+Frame *fn_1_14F04(void); void fn_1_17920(s32 row, f32 part, void *); s32 fn_1_17A9C(const Vec *); s32 fn_1_20A5C(Vec *, f32 *part), fn_1_16BA0(Vec *, f32 *part, s32 from, s32 *branch, s32 strict); void lbl_8006DAEC(void), lbl_8006DB30(void);
 s32 fn_1_15578(Vec *to_hit, Vec *from, f32 *t, Vec *normal, u32 mask, s32 *rows, s32 n, s32, s32, void *);

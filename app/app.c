@@ -1,6 +1,6 @@
 /* Bug Cam GX: the program. Takes the player's own Japanese F-Zero GX ISO (only read, never changed), lays the debug camera
    and any GX Track Texture Studio tracks over it, and starts it in Dolphin or writes a new ISO. Holds no game files.
-   For tests:  "Bug Cam GX.exe" --pack <iso> <folder> [edits..]     "Bug Cam GX.exe" --iso <iso> <new iso> [edits..] */
+   For tests:  "Bug Cam GX.exe" --pack <iso> <folder> [edits..]     "Bug Cam GX.exe" --iso <iso> <new iso> [edits..]     "Bug Cam GX.exe" --hands <process id> */
 #include <windows.h>
 #include <windowsx.h>
 #include <commdlg.h>
@@ -21,7 +21,7 @@ typedef unsigned char u8; typedef unsigned u32; typedef unsigned long long u64; 
 #define PATH 1024
 #define DISC 1459978240ull
 #define MAXF 400
-static const W TITLE[] = L"Bug Cam GX v0.3.1"; /* the only place with the version number */
+static const W TITLE[] = L"Bug Cam GX v0.3.2"; /* the only place with the version number */
 #define VERSION (TITLE + 11)
 static W err[1200], HOME[PATH];
 static int fail(const W *f, ...) { va_list a; va_start(a, f); _vsnwprintf(err, 1199, f, a); va_end(a); return 0; }
@@ -267,6 +267,7 @@ static int updateGet(void) { /* download, check, put in this program's place. Th
 }
 static int updateStart(void) { W self[PATH], cmd[PATH + 4]; int i; GetModuleFileNameW(0, self, PATH); _snwprintf(cmd, PATH + 3, L"\"%ls\"", self); for (i = 0; i < 30; i++) { if (!run(cmd, 0, 0)) return 1; Sleep(500); } return 0; } /* a virus scanner may hold a new file for a moment */
 
+#include "hands.h"
 /* ---------- the window ---------- */
 enum { B_ISO = 10, B_DOL, B_FOLDER, B_ZIP, B_CLEAR, B_START, B_MAKE, B_UPDATE };
 static HWND win; static HFONT big, mid, small_; static int dpi = 96, busy, hot; static W status[1200] = L"", target[PATH]; static int statusBad;
@@ -280,7 +281,7 @@ static DWORD WINAPI work(void *mode) {
     if (mode) { percent = 0; ok = makeIso(ISO, target, MODS, nMods); if (ok) _snwprintf(note, 1199, L"The new ISO is ready: %ls", target); }
     else {
         W out[PATH], json[PATH], cmd[PATH * 3], dir[PATH], *q; _snwprintf(out, PATH - 1, L"%ls\\mod", HOME); ok = makePack(ISO, out, MODS, nMods, json);
-        if (ok) { wcscpy(dir, DOL); q = wcsrchr(dir, L'\\'); if (q) *q = 0; _snwprintf(cmd, PATH * 3 - 1, L"\"%ls\" -C Dolphin.Core.EnableCheats=False -e \"%ls\"", DOL, json); if (run(cmd, dir, 0) < 0) ok = fail(L"Dolphin could not be started. Choose Dolphin.exe again."); else wcscpy(note, L"Starting in Dolphin. On the title screen, press Start and choose DEBUG CAMERA.\nGraphics settings: the Graphics button in the main Dolphin window. Cheat codes are off for this run only."); }
+        if (ok) { wcscpy(dir, DOL); q = wcsrchr(dir, L'\\'); if (q) *q = 0; _snwprintf(cmd, PATH * 3 - 1, L"\"%ls\" -C Dolphin.Core.EnableCheats=False -e \"%ls\"", DOL, json); if (run(cmd, dir, 0) < 0) ok = fail(L"Dolphin could not be started. Choose Dolphin.exe again."); else wcscpy(note, L"Starting in Dolphin. On the title screen, press Start and choose DEBUG CAMERA.\nKeyboard and mouse: click in the game, and leave this window open. Alt lets the mouse go.\nGraphics: the button in Dolphin's main window. Cheat codes are off for this run."); }
     }
     if (ok && nTracks) _snwprintf(note + wcslen(note), 1199 - wcslen(note), L"\nYour %d edited track%ls at the end of the track list.", nTracks, nTracks > 1 ? L"s are" : L" is");
     clearFiles(); PostMessageW(win, WM_APP, ok, (LPARAM)(ok ? note : err)); return 0;
@@ -339,7 +340,7 @@ static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM l) {
             go(0); break;
         case B_MAKE: if (pick(target, L"GameCube disc image (*.iso)\0*.iso\0", L"Save the new ISO as", 1)) go(1); break; } return 0; }
     case WM_CLOSE: if (busy && percent >= 0 && MessageBoxW(w, L"The ISO is not finished. Stop and close?", L"Bug Cam GX", MB_YESNO | MB_ICONQUESTION) != IDYES) return 0; if (busy) { halt = 1; return 0; } /* the unfinished file is taken away first */ DestroyWindow(w); return 0;
-    case WM_DESTROY: PostQuitMessage(0); return 0;
+    case WM_DESTROY: hbRelease(); PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(w, m, a, l);
 }
@@ -348,13 +349,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR line, int show) {
     static const struct { int id, x, y, w, t; const W *s; } BT[] = {{B_ISO, 504, 106, 112, 30, L"Choose..."}, {B_DOL, 504, 172, 112, 30, L"Choose..."}, {B_FOLDER, 504, 238, 112, 28, L"Add folder..."}, {B_ZIP, 504, 270, 112, 28, L"Add zip..."}, {B_CLEAR, 504, 302, 112, 28, L"Clear"}, {B_START, 24, 348, 380, 48, L"START IN DOLPHIN"}, {B_MAKE, 416, 348, 200, 48, L"Make a new ISO..."}, {B_UPDATE, 456, 498, 160, 26, L"Check for updates"}};
     GetModuleFileNameW(0, HOME, PATH - 40); q = wcsrchr(HOME, L'\\'); if (q) { wcscpy(q + 1, L"Debug Cam GX data"); /* the folder of versions before the new name is used on */ if (GetFileAttributesW(HOME) == INVALID_FILE_ATTRIBUTES) wcscpy(q + 1, L"Bug Cam GX data"); }
     if (n > 3 && (!wcscmp(v[1], L"--pack") || !wcscmp(v[1], L"--iso"))) { W js[PATH]; int ok; CreateDirectoryW(HOME, 0); for (i = 4; i < n && nMods < 16; i++) wcsncpy(MODS[nMods++], v[i], PATH - 1); ok = v[1][2] == 'p' ? makePack(v[2], v[3], MODS, nMods, js) : makeIso(v[2], v[3], MODS, nMods); if (!ok) { HANDLE o = GetStdHandle(STD_ERROR_HANDLE); char b[2400]; DWORD z; int k = WideCharToMultiByte(CP_UTF8, 0, err, -1, b, 2400, 0, 0); if (k > 0) WriteFile(o, b, k - 1, &z, 0); } return !ok; }
+    if (n == 3 && !wcscmp(v[1], L"--hands")) return handsRun((void *)(UINT_PTR)_wtoi(v[2]));
     SetProcessDPIAware(); CoInitializeEx(0, COINIT_APARTMENTTHREADED); h = GetDC(0); dpi = GetDeviceCaps(h, LOGPIXELSX); ReleaseDC(0, h);
     big = CreateFontW(-S(26), 0, 0, 0, 700, 0, 0, 0, 0, 0, 0, 5, 0, L"Bahnschrift"); mid = CreateFontW(-S(15), 0, 0, 0, 600, 0, 0, 0, 0, 0, 0, 5, 0, L"Segoe UI"); small_ = CreateFontW(-S(13), 0, 0, 0, 400, 0, 0, 0, 0, 0, 0, 5, 0, L"Segoe UI");
     c.lpfnWndProc = proc; c.hInstance = inst; c.lpszClassName = L"DebugCamGX"; c.hCursor = LoadCursor(0, IDC_ARROW); c.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1)); RegisterClassW(&c);
     r.left = r.top = 0; r.right = S(640); r.bottom = S(536); AdjustWindowRect(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, 0);
     win = CreateWindowExW(WS_EX_ACCEPTFILES, c.lpszClassName, TITLE, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, 0, 0, inst, 0);
     for (i = 0; i < 8; i++) CreateWindowW(L"BUTTON", BT[i].s, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, S(BT[i].x), S(BT[i].y), S(BT[i].w), S(BT[i].t), win, (HMENU)(INT_PTR)BT[i].id, inst, 0);
-    updateTidy(); load(); if (!DOL[0]) findDol(); wcscpy(status, ISO[0] ? L"Ready." : L"Choose your ISO to begin. It is only read, never changed."); for (i = 1; i < n; i++) drop(v[i]); sync(); ShowWindow(win, show); 
+    updateTidy(); load(); if (!DOL[0]) findDol(); wcscpy(status, ISO[0] ? L"Ready." : L"Choose your ISO to begin. It is only read, never changed."); for (i = 1; i < n; i++) drop(v[i]); sync(); ShowWindow(win, show); CloseHandle(CreateThread(0, 0, handsRun, 0, 0, 0));
     while (GetMessageW(&m, 0, 0, 0) > 0) if (!IsDialogMessageW(win, &m)) { TranslateMessage(&m); DispatchMessageW(&m); }
     return 0;
 }
