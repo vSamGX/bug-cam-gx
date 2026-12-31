@@ -4,9 +4,11 @@ P=os.path.dirname(os.path.dirname(os.path.abspath(__file__)));os.chdir(P)
 import sys;sys.path.insert(0,'tools');import build
 ZIG=build.ZIG
 rel=open('build/fz.testmode.rel','rb').read();k,o=next((int(l.split()[1]),int(l.split()[2],16)) for l in open('build/fz.testmode.sym') if l.startswith('EXTRA '))
+L=[l.split() for l in open('build/fz.testmode.sym')];kt,ot=next((int(l[1]),int(l[2],16)) for l in L if l[0]=='TAPE')
 at=struct.unpack('>I',rel[0x4c+8*k:0x50+8*k])[0]+o;assert rel[at]==0xFF
 N={int(a):b for a,b in re.findall(r'\{(\d+), "[^"]*", "([^"]*)"\}',open('src/debugcam.c').read())};assert len(N)==37
-open('app/made.h','w').write('#define EXTRA_AT %d\nstatic const char *NAMES[100] = {%s};\n'%(at,', '.join('[%d] = "%s"'%x for x in sorted(N.items()))))
+tat=struct.unpack('>I',rel[0x4c+8*kt:0x50+8*kt])[0]+ot;assert rel[tat]==0xFF
+open('app/made.h','w').write('#define TAPE_AT %d\nstatic const int ORDER[100] = {%s};\n'%(tat,', '.join('[%d] = %d'%(a,i) for i,a in enumerate(N)))+'#define EXTRA_AT %d\nstatic const char *NAMES[100] = {%s};\n'%(at,', '.join('[%d] = "%s"'%x for x in sorted(N.items()))))
 def icon(s):  # a film camera in the menu's colours
     px=bytearray()
     for y in range(s-1,-1,-1):

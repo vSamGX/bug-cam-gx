@@ -132,9 +132,9 @@ static s32 keys(void) { /* d-pad, or the stick with a repeat of its own */
 #include "hazards.h"
 
 /* ---------- viewer ---------- */
-enum { M_TRACK, M_RIDE, M_GATES, M_PATH, M_SET, M_SAVE, M_LOAD, M_HOME, M_LEAVE, M_COUNT };
-static const char *const LABEL[M_COUNT] = {"TRACK", "MACHINE", "MARKERS", "CAMERA PATH", "SETTINGS", "SAVE VIEW", "GO TO VIEW", "CAMERA TO START LINE", "LEAVE TRACK VIEWER"};
-static const u8 KIND[M_COUNT] = {V_LIST, V_SUB, V_SUB, V_SUB, V_SUB, V_LIST, V_LIST, V_DO, V_DO};
+enum { M_TRACK, M_RIDE, M_TAKES, M_GATES, M_PATH, M_SET, M_SAVE, M_LOAD, M_HOME, M_LEAVE, M_COUNT };
+static const char *const LABEL[M_COUNT] = {"TRACK", "MACHINE", "REPLAYS", "MARKERS", "CAMERA PATH", "SETTINGS", "SAVE VIEW", "GO TO VIEW", "CAMERA TO START LINE", "LEAVE TRACK VIEWER"};
+static const u8 KIND[M_COUNT] = {V_LIST, V_SUB, V_SUB, V_SUB, V_SUB, V_SUB, V_LIST, V_LIST, V_DO, V_DO};
 enum { T_SPEED, T_TURN, T_SMOOTH, T_INVERT, T_MOVING, T_WIDE, T_INFO, T_HELP, T_HANDS, T_COUNT };
 static const char *const TLABEL[T_COUNT] = {"FLYING SPEED", "TURNING SPEED", "SMOOTH MOVEMENT", "INVERT LOOK", "MOVING SCENERY", "WIDESCREEN", "POSITION NUMBERS", "BUTTON HELP", "CONTROLS"};
 s32 titem;
@@ -154,7 +154,7 @@ static void carSet(void) { carStop(); scenery(); minesTasks(); carStart(); }
 static void openTrack(void) {
     s32 i;
     s32 n = course(track); char **back = &lbl_1_data_2AF74[lbl_1_data_2B0D4[n]], *own = *back;
-    carStop(); minesStop(); rideFree(); gatesFree(); if (loaded >= 0) { fn_1_79100(); loaded = -1; }
+    if (takes() && TAPE[take[0].tape].course != n) takesFree(); carStop(); minesStop(); rideFree(); gatesFree(); if (loaded >= 0) { fn_1_79100(); loaded = -1; }
     if (track >= (s32)GAME) {
         char dir[8]; static char bg[24];
         sprintf(dir, "gxs%02d", track - GAME + 1); folder(dir);
@@ -162,7 +162,7 @@ static void openTrack(void) {
     }
     fn_1_7ACDC(n); *back = own; folder("stage"); loaded = track; findStart(); home(); apply();
     for (i = 0; i < 4; i++) savedOn[i] = 0;
-    pathFor(loaded); rideLine(); routeStep(); gatesFind(); hazardsFind(); aimReset(); carSet(); pick = machine;
+    pathFor(loaded); rideLine(); routeStep(); gatesFind(); hazardsFind(); aimReset(); carSet(); pick = machine; runBack();
     OSReport("BUG CAM GX: track %d\n", n);
 }
 static void menuKeys(Pad *p) {
@@ -173,22 +173,24 @@ static void menuKeys(Pad *p) {
     switch (item) {
     case M_TRACK: if (d) track = step(track, d, tracks()); for (q = 0; j && q < 5; q++) track = step(track, j, tracks()); if (ok && track != loaded) wanted = 3; else if (ok) menuOpen = 0; break;
     case M_RIDE: if (ok || d > 0) { page = 2; pick = machine; } break;
+    case M_TAKES: if (ok || d > 0) { page = 5; if (take[0].m) tapePick[0] = take[0].tape; tapePick[1] = take[1].m ? take[1].tape : -1; if (!take[0].m) for (q = 0; q < tapes(); q++) if (TAPE[q].course == course(loaded)) { tapePick[0] = q; break; } } break;
     case M_GATES: if (ok || d > 0) { page = 3; if (gateSel < 0) gatePickNear(); else gatePick = gateSel; } break;
     case M_PATH: if (ok || d > 0) page = 1; break;
     case M_SET: if (ok || d > 0) page = 4; break;
     case M_SAVE: if (d) slot = step(slot, d, 4); if (ok) { saved[slot] = view; savedOn[slot] = 1; say("VIEW SAVED"); } break;
     case M_LOAD: if (d) slot = step(slot, d, 4); if (ok) { if (savedOn[slot]) { view = saved[slot]; eye = 0; halt(); menuOpen = 0; } else say("NOTHING SAVED THERE YET"); } break;
     case M_HOME: if (ok) { home(); eye = 0; menuOpen = 0; } break;
-    case M_LEAVE: if (ok) lbl_1_bss_96A = SUB_START; break;
+    case M_LEAVE: if (ok) { takesFree(); lbl_1_bss_96A = SUB_START; } break;
     }
 }
 static void menuText(void) {
     char s[64]; s32 i; f32 y = 78, x;
-    panel("BUG CAM GX", 0, 292);
+    panel("BUG CAM GX", 0, 316);
     for (i = 0; i < M_COUNT; i++, y += 24) {
         s[0] = 0;
         switch (i) {
         case M_TRACK: sprintf(s, "%s", nameOf(track)); break;
+        case M_TAKES: if (takes()) sprintf(s, takes() == 2 ? "TWO OPEN" : "ONE OPEN"); else if (tapes()) sprintf(s, "%d TO CHOOSE", tapes()); else sprintf(s, "NONE"); break;
         case M_RIDE: sprintf(s, "%s", machine < 0 ? "NONE" : MACHINE[machine]); break;
         case M_GATES: sprintf(s, "%s", gateShow ? hazardOn ? "BOTH SHOWN" : "CHECKPOINTS" : hazardOn ? "HAZARDS" : "OFF"); break;
         case M_PATH: if (paths[pathAt].n && paths[pathAt].track == loaded) sprintf(s, "%d KEYFRAMES", paths[pathAt].n); else sprintf(s, "EMPTY"); break;
@@ -197,9 +199,9 @@ static void menuText(void) {
         row(y, i == item, KIND[i], LABEL[i], s, 0);
     }
     if (peek) return;
-    if (item == M_TRACK) { x = 70; if (track != loaded) x = hint(x, 308, I_A, 0, "OPEN THIS TRACK"); else x = hint(x, 308, I_SIDE, 0, "CHOOSE"); x = hint(x, 308, I_Y, I_X, "5 AT ONCE"); hint(x, 308, I_B, 0, "CLOSE"); }
-    else if (item == M_SAVE || item == M_LOAD) { x = hint(70, 308, I_SIDE, 0, "CHOOSE"); x = hint(x, 308, I_A, 0, item == M_SAVE ? "SAVE" : "GO THERE"); hint(x, 308, I_B, 0, "CLOSE"); }
-    else foot(308, KIND[item], 0);
+    if (item == M_TRACK) { x = 70; if (track != loaded) x = hint(x, 332, I_A, 0, "OPEN THIS TRACK"); else x = hint(x, 332, I_SIDE, 0, "CHOOSE"); x = hint(x, 332, I_Y, I_X, "5 AT ONCE"); hint(x, 332, I_B, 0, "CLOSE"); }
+    else if (item == M_SAVE || item == M_LOAD) { x = hint(70, 332, I_SIDE, 0, "CHOOSE"); x = hint(x, 332, I_A, 0, item == M_SAVE ? "SAVE" : "GO THERE"); hint(x, 332, I_B, 0, "CLOSE"); }
+    else foot(332, KIND[item], 0);
 }
 static void setKeys(Pad *p) {
     s32 b = keys(), d = b & RIGHT ? 1 : b & LEFT ? -1 : 0, ok = p->pressed.buttons & A, any = d || ok;
@@ -234,8 +236,12 @@ static s32 aKeys(Pad *p) {
     s32 b = p->pressed.buttons;
     if (b & A) aUsed = 0;
     if (p->held.buttons & A) {
+        if (takes() && aUsed < 2) { f32 k = stick(axes()->stickX); if (k != 0) { jumpTo(now + k * 12); aUsed = 1; } } /* the stick winds the replay */
         if (b & (B | X | Y | Z | LEFT | RIGHT | UP | DOWN)) aUsed = 1;
         if (b & (LEFT | RIGHT)) { nextEye(b & LEFT ? -1 : 1); say(EYE[eye]); }
+        else if (b & (UP | DOWN) && takes()) rateTo(b & UP ? 1 : -1);
+        else if (b & B && takes()) runFlip();
+        else if (b & Z && takes()) { jumpTo(0); say("AT THE START"); }
         else if (b & (UP | DOWN)) { driveAt = (s32)clamp(driveAt + (b & UP ? 1 : -1), 1, 30); sprintf(line, "%d KM/H", driveAt * 100); say(line); }
         else if (b & B) { driving ^= 1; say(driving ? "MACHINE GOES" : "MACHINE STOPPED"); }
         else if (b & X) gatesFlip();
@@ -250,8 +256,16 @@ static s32 aKeys(Pad *p) {
 static void handKeys(void) { /* what one press does */
     s32 i;
     for (i = 0; i < 10; i++) if (tap('0' + i)) { s32 to = i ? i - 1 : E_RIDE; if (to != eye) nextEye(to - eye); say(EYE[eye]); }
-    if (tap(H_SPACE)) { driving ^= 1; say(driving ? "MACHINE GOES" : "MACHINE STOPPED"); }
-    if (tap(H_AU) || tap(H_AD)) { driveAt = (s32)clamp(driveAt + (tap(H_AU) ? 1 : -1), 1, 30); sprintf(line, "%d KM/H", driveAt * 100); say(line); }
+    if (takes()) { /* the keys of a video player */
+        static s32 held_; s32 l = down(H_AL), r = down(H_AR), go; held_ = l || r ? held_ + 1 : 0; go = (tap(H_AR) || (r && held_ > 20 && held_ % 4 == 0)) - (tap(H_AL) || (l && held_ > 20 && held_ % 4 == 0));
+        if (go) { if (down(H_SHIFT)) running = 0; jumpTo(down(H_SHIFT) ? (s32)(now + 1000.5f) - 1000 + go : now + go * 60); }
+        if (tap(H_SPACE)) runFlip();
+        if (tap(H_AU) || tap(H_AD)) rateTo(tap(H_AU) ? 1 : -1);
+        if (tap('F') && takes() == 2) { camTake ^= 1; jumped = 1; say(camTake ? "SECOND MACHINE" : "FIRST MACHINE"); }
+        if (tap('L')) { trailOn ^= 1; say(trailOn ? "LINES SHOWN" : "LINES HIDDEN"); }
+        if (tap(H_HOME)) { jumpTo(0); say("AT THE START"); return; }
+    } else if (tap(H_SPACE)) { driving ^= 1; say(driving ? "MACHINE GOES" : "MACHINE STOPPED"); }
+    if (!takes() && (tap(H_AU) || tap(H_AD))) { driveAt = (s32)clamp(driveAt + (tap(H_AU) ? 1 : -1), 1, 30); sprintf(line, "%d KM/H", driveAt * 100); say(line); }
     if (tap('X')) gatesFlip();
     if (tap('T')) progNext();
     if (tap('V')) { hazardOn ^= 1; say(hazardOn ? "HAZARDS SHOWN" : "HAZARDS HIDDEN"); }
@@ -261,8 +275,8 @@ static void handKeys(void) { /* what one press does */
     if (tap('P')) addKey();
     if (tap('K')) moveKey();
     if (tap(H_DEL)) dropKey();
-    if (tap(H_AL)) goKey(-1);
-    if (tap(H_AR)) goKey(1);
+    if (!takes() && tap(H_AL)) goKey(-1);
+    if (!takes() && tap(H_AR)) goKey(1);
     if (tap(H_ENTER)) play();
 }
 static void flyHands(void) {
@@ -276,10 +290,17 @@ static void flyHands(void) {
     if (turned && down(H_RIGHT)) view.fov = clamp(view.fov * clamp(1 - turned * 0.08f, 0.5f, 1.5f), 3, 130);
     else if (turned) { speedAt = (s32)clamp(speedAt + turned, 0, N(SPEED) - 1); say(0); }
 }
+static f32 arrow(f32 x, f32 y, const char *s) { /* an arrow key: left without a text, right with one */
+    box(x, y - 11, 21, 22, 0x0A1020FF); box(x + 1, y - 10, 19, 20, 0x8C96AAFF); box(x + 1, y - 10, 19, 17, 0xF4F7FFFF); tri(s ? x + 7 : x + 14, y - 1.5f, s ? 6 : -6, 0x0A1020FF); if (s) text(x + 26, y - 5, &WHITE, 0.58f, 0, s); return x + 24;
+}
 static void handsText(void) {
     f32 x; box(30, 350, 580, 110, 0x000614B4);
     x = cap(42, 366, "WASD", "FLY"); cap(180, 366, "E", 0); cap(204, 366, "Q", "UP AND DOWN"); mouse(366, 366, 0, "LOOK"); cap(494, 366, "SHIFT", "FAST"); (void)x;
     mouse(42, 392, 2, "SPEED"); mouse(180, 392, 3, "ZOOM"); cap(366, 392, "M", 0); mouse(390, 392, 2, "MENU"); cap(494, 392, "ALT", "MOUSE");
+    if (takes()) { /* a replay is open: its own keys */
+        cap(42, 418, "SPACE", running ? "PAUSE" : "PLAY"); cap(180, 418, "1-9", "CAMERA"); cap(366, 418, "T", "DISTANCE"); cap(494, 418, "H", "HIDE");
+        x = arrow(42, 444, 0); arrow(x, 444, "1 SEC"); x = cap(180, 444, "SHIFT", 0); x = arrow(x, 444, 0); arrow(x, 444, "STEP"); cap(366, 444, takes() == 2 ? "F" : "HOME", takes() == 2 ? "OTHER ONE" : "START"); cap(494, 444, "L", "LINES"); return;
+    }
     cap(42, 418, "SPACE", "GO"); cap(180, 418, "1-9", "CAMERA"); cap(366, 418, "T", "DISTANCE"); cap(494, 418, "H", "HIDE");
     cap(42, 444, "X", "CHECKS"); cap(180, 444, "V", "HAZARDS"); cap(366, 444, "P", "POINT"); cap(494, 444, "ENTER", "PLAY");
 }
@@ -288,12 +309,13 @@ static void flyText(Pad *p) {
     heldFor = z || a ? heldFor + 1 : 0;
     if (heldFor > 12) { /* the second set of buttons */
         box(30, 366, 580, 84, 0x000614B4); box(30, 366, 580, 2, z ? 0x6A50D2FF : 0x1E9E62FF);
-        icon(z ? I_Z : I_A, 42, 382); text(68, 375, &GOLD, 0.75f, 0, z ? "CAMERA PATH" : "MACHINE AND MARKERS");
+        icon(z ? I_Z : I_A, 42, 382); text(68, 375, &GOLD, 0.75f, 0, z ? "CAMERA PATH" : takes() ? "REPLAY AND MARKERS" : "MACHINE AND MARKERS");
         if (z) {
             x = hint(42, 408, I_A, 0, "PLAY"); x = hint(x, 408, I_SIDE, 0, "CHOOSE POINT"); hint(x, 408, I_UPDOWN, 0, "ITS TIME");
             x = hint(42, 434, I_X, 0, "MOVE IT HERE"); x = hint(x, 434, I_B, 0, "DELETE IT"); hint(x, 434, I_Y, 0, "SHOW OR HIDE");
         } else {
-            x = hint(42, 408, I_SIDE, 0, "CAMERA ANGLE"); x = hint(x, 408, I_UPDOWN, 0, "SPEED"); hint(x, 408, I_B, 0, "STOP OR GO");
+            x = hint(42, 408, I_SIDE, 0, "CAMERA ANGLE"); x = hint(x, 408, I_UPDOWN, 0, "SPEED"); hint(x, 408, I_B, 0, takes() ? "PLAY OR PAUSE" : "STOP OR GO");
+            if (takes()) { x = hint(42, 434, I_STICK, 0, "WIND THROUGH THE REPLAY"); x = hint(x, 434, I_Z, 0, "START"); hint(x, 434, I_X, I_Y, "MARKERS"); return; }
             x = hint(42, 434, I_X, 0, "CHECKPOINTS"); x = hint(x, 434, I_Y, 0, "HAZARDS"); hint(x, 434, I_Z, 0, "START LINE");
         }
         return;
@@ -302,12 +324,12 @@ static void flyText(Pad *p) {
     sprintf(s, "%s  %s", venueOf(loaded), nameOf(loaded)); text(40, 32, &GOLD, 0.8f, 0, s);
     if (eye) { x = wide(0.62f, EYE[eye]); box(596 - x, 28, x + 14, 18, 0x000614A0); text(603 - x, 32, &CYAN, 0.62f, 0, EYE[eye]); }
     if (byKeys) { handsText(); aimText(); return; }
-    if (handsThere && control != 2) { x = wide(0.55f, "CLICK FOR KEYBOARD AND MOUSE"); box(588 - x, 352, x + 22, 18, 0x000614A0); text(599 - x, 357, &CYAN, 0.55f, 0, "CLICK FOR KEYBOARD AND MOUSE"); }
+    if (handsThere && control != 2 && !takes()) { x = wide(0.55f, "CLICK FOR KEYBOARD AND MOUSE"); box(588 - x, 352, x + 22, 18, 0x000614A0); text(599 - x, 357, &CYAN, 0.55f, 0, "CLICK FOR KEYBOARD AND MOUSE"); }
     box(30, 374, 580, 78, 0x00061496);
     if (eye == E_RIDE || eye == E_FREE || eye == E_WATCH) { x = hint(42, 388, I_STICK, 0, eye == E_RIDE ? "MOVE" : "FLY"); x = hint(x, 388, I_C, 0, "LOOK"); x = hint(x, 388, I_L, I_R, "DOWN UP"); x = hint(x, 388, I_X, I_Y, "SPEED"); hint(x, 388, I_PAD, 0, "ZOOM TILT"); }
     else { x = hint(42, 388, I_B, 0, "FREE CAMERA"); }
     x = hint(42, 413, I_START, 0, "MENU"); x = hint(x, 413, I_A, 0, "HIDE THIS"); if (eye == E_FREE || eye == E_WATCH || eye == E_RIDE) hint(x, 413, I_B, 0, eye ? "FREE CAMERA" : "LEVEL");
-    x = hint(42, 438, I_Z, 0, "ADD POINT"); x = hint(x, 438, I_Z, 0, "HOLD: PATH"); hint(x, 438, I_A, 0, "HOLD: MACHINE");
+    x = hint(42, 438, I_Z, 0, "ADD POINT"); x = hint(x, 438, I_Z, 0, "HOLD: PATH"); hint(x, 438, I_A, 0, takes() ? "HOLD: REPLAY" : "HOLD: MACHINE");
 }
 static void viewMain(void) {
     Pad *p; Axes *a; char s[96];
@@ -318,31 +340,33 @@ static void viewMain(void) {
         if (--wanted == 0) { openTrack(); menuOpen = 0; }
         return;
     }
+    if (newTape) { text(320, 226, &GOLD, 1, 9, "LOADING"); if (--newTape == 0) { takeGo(); menuOpen = page = 0; } return; }
     if (newCar) { text(320, 226, &GOLD, 1, 9, "LOADING"); if (machine >= 0) text(320, 252, &WHITE, 0.8f, 9, MACHINE[machine]); if (--newCar == 0) { carSet(); menuOpen = page = 0; } return; }
     if (!byKeys || menuOpen || playing) { grab = 0; aimKey = -1; }
     if (byKeys && !playing && down(H_CTRL) && (tap('Z') || tap('Y'))) undo(tap('Z'));
     if (playing) { playStep(p); if (playing) note = 0; zUsed = aUsed = 1; }
     else if (p->pressed.buttons & START) { menuOpen ^= 1; page = sure = 0; track = loaded; zUsed = aUsed = 1; if (menuOpen && byKeys && gateSel >= 0) { page = 3; gatePick = gateSel; if (gitem < G_PICK || gitem > G_OWNT) gitem = G_OWNW; } } /* a picked checkpoint: straight to its page */
-    else if (menuOpen) { if (overRow >= 0) { s32 *it = page == 4 ? &titem : page == 3 ? &gitem : page == 2 ? &ritem : page ? &kitem : &item; if (*it != overRow) { *it = overRow; sure = 0; } } if (page == 4) setKeys(p); else if (page == 2) rideKeys(p); else if (page == 3) gateKeys(p); else if (page) pathKeys(p); else menuKeys(p); zUsed = aUsed = 1; }
+    else if (menuOpen) { if (overRow >= 0) { s32 *it = page == 5 ? &vitem : page == 4 ? &titem : page == 3 ? &gitem : page == 2 ? &ritem : page ? &kitem : &item; if (*it != overRow) { *it = overRow; sure = 0; } } if (page == 5) takeKeys(p); else if (page == 4) setKeys(p); else if (page == 2) rideKeys(p); else if (page == 3) gateKeys(p); else if (page) pathKeys(p); else menuKeys(p); zUsed = aUsed = 1; }
     else if (byKeys) {
         zUsed = aUsed = 1; aimClick(); handKeys();
-        if (playing) {} else if (eye == E_RIDE && spots) { View w = view; view = rel; flyHands(); rel = view; view = w; } else flyHands();
+        if (playing) {} else if (eye == E_RIDE && carThere()) { View w = view; view = rel; flyHands(); rel = view; view = w; } else flyHands();
     }
     else {
         s32 z = p->held.buttons & A && !(p->pressed.buttons & A) && !(p->held.buttons & Z && !zUsed) ? aKeys(p) : p->held.buttons & Z || p->released.buttons & Z ? zKeys(p) : aKeys(p);
-        if (eye == E_RIDE && spots && !playing) { View w = view; view = rel; fly(p, a, z); rel = view; view = w; if (!eye) { view.roll = 0; view.fov = 55; } } else fly(p, a, z);
+        if (z == 0 && takes() && p->held.buttons & A) { static Axes still_; still_.stickY = a->stickY; still_.substickX = a->substickX; still_.substickY = a->substickY; still_.triggerL = a->triggerL; still_.triggerR = a->triggerR; a = &still_; } /* the stick winds the replay */
+        if (eye == E_RIDE && carThere() && !playing) { View w = view; view = rel; fly(p, a, z); rel = view; view = w; if (!eye) { view.roll = 0; view.fov = 55; } } else fly(p, a, z);
     }
     carStep(); if (!playing) follow(); if (byKeys && !menuOpen && !playing) aimCarry();
     apply(); progStep();
     if (playing) { shapes = 0; return; } /* a clean picture */
-    if (menuOpen) { peek = (p->held.buttons & Z) != 0; if (page == 4) setText(); else if (page == 2) rideText(); else if (page == 3) gateText(); else if (page) pathText(); else menuText(); }
+    if (menuOpen) { peek = (p->held.buttons & Z) != 0; if (page == 5) takeMenu(); else if (page == 4) setText(); else if (page == 2) rideText(); else if (page == 3) gateText(); else if (page) pathText(); else menuText(); }
     else {
-        hazardsText(); flyText(p); progressText();
+        hazardsText(); flyText(p); progressText(); if (takes()) takeText();
         if (infoOn) { sprintf(s, "X %d  Y %d  Z %d  ZOOM %d", (s32)view.pos.x, (s32)view.pos.y, (s32)view.pos.z, (s32)view.fov); text(40, progShow ? 136 : 52, &CYAN, 0.7f, 0, s); }
     }
     if (byKeys && menuOpen) shapeAdd(S_HAND, curX, curY, 0, 0, 0);
     if (note) {
-        f32 up = menuOpen ? 324 : byKeys && helpOn ? 26 : 0; note--; /* above the menu; the help for keys is higher */
+        f32 up = menuOpen ? 324 : takes() && helpOn ? byKeys ? 72 : 24 : byKeys && helpOn ? 26 : 0; note--; /* above the menu; the help for keys is higher */
         if (noteText) { f32 w = wide(0.8f, noteText); box(306 - w / 2, 337 - up, w + 28, 26, 0x000614C8); box(306 - w / 2, 361 - up, w + 28, 2, 0xFFBE1EFF); text(320, 350 - up, &GOLD, 0.8f, 9, noteText); }
         else { box(214, 337 - up, 212, 26, 0x000614C8); text(226, 344 - up, &GOLD, 0.7f, 0, "SPEED"); steps(292, 350 - up, speedAt + 1, 8, 12); }
     }
@@ -354,7 +378,7 @@ static void viewInit(void) {
     fn_80074CF4(0.25f, 0.25f, 0.25f);
     camera_c_set_view_pers(&start.pos, &start.pos, 0, 55); start.fov = 55; view = start; apply();
     game_b_init_effect_archive(); game_b_load_extra_by_index(2); /* the race's own models: mines and rocks */
-    wanted = 3; menuOpen = page = playing = 0; item = 0; newCar = 0;
+    wanted = 3; menuOpen = page = playing = 0; item = 0; newCar = newTape = 0; if (afterRun) track = lastTrack;
 }
 static void viewExit(void) {
     if (lbl_1_bss_6F5F0 != shape) fn_1_A6840(shape);
@@ -412,8 +436,11 @@ front:
     }
     shapesDraw();
 }
+static void runDraw(void) { beat++; set_perspective(55, get_aspect_ratio(), 0.1f, 90000); shapesDraw(); } /* the race runs, only our own picture is shown */
 static void sceneSub(void) {
-    if (lbl_1_bss_962 == SUB_VIEW) { lbl_1_bss_71688 = viewMain; lbl_1_bss_7168C = viewExit; viewInit(); }
+    lbl_1_bss_7167C = sceneCalc; lbl_1_bss_71680 = sceneDraw;
+    if (lbl_1_bss_962 == SUB_REPLAY) { lbl_1_bss_7167C = nothing; lbl_1_bss_71680 = runDraw; lbl_1_bss_71688 = runMain; lbl_1_bss_7168C = nothing; runInit(); }
+    else if (lbl_1_bss_962 == SUB_VIEW) { lbl_1_bss_71688 = viewMain; lbl_1_bss_7168C = viewExit; viewInit(); }
     else { lbl_1_bss_71688 = startMain; lbl_1_bss_7168C = nothing; startInit(); }
 }
 void _prolog(void) {

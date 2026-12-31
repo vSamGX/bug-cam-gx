@@ -70,6 +70,6 @@ typedef struct { u8 a[0x400]; f32 at[5][32]; } Frame; /* the track's own directi
 extern void *lbl_1_data_2A92C[21];
 void fn_1_80058(s8 kind, void *entry), fn_1_584D4(void), fn_1_58854(void), fn_1_981C4(void), fn_1_982C4(void), fn_1_98230(void), BurnerDisp(void), CarCalcLight(void *), fn_1_81834(u8, s8, s8);
 Machine *fn_1_83070(void *calc, void *draw, MachineEntry *, u32 n); void fn_1_82724(void *calc, void *draw, MachineEntry *, u32 n, u32 mode), fn_1_85878(void), fn_1_22F90(Machine *, s32);
-MachineLook *fn_1_868C0(s32 index); s8 fn_1_84408(MachineLook *); s32 OSCheckHeap(s32);
-Frame *fn_1_14F04(void); void fn_1_17920(s32 row, f32 part, void *); s32 fn_1_17A9C(const Vec *); s32 fn_1_20A5C(Vec *, f32 *part), fn_1_16BA0(Vec *, f32 *part, s32 from, s32 *branch, s32 strict); void lbl_8006DAEC(void), lbl_8006DB30(void);
+MachineLook *fn_1_868C0(s32 index); s8 fn_1_84408(MachineLook *); s32 OSCheckHeap(s32); void *OSAllocFromHeap(s32, u32); void OSFreeToHeap(s32, void *);
+Frame *fn_1_14F04(void); void fn_1_17920(s32 row, f32 part, void *); s32 fn_1_17A9C(const Vec *); s32 fn_1_20A5C(Vec *, f32 *part), fn_1_16BA0(Vec *, f32 *part, s32 from, s32 *branch, s32 strict); void lbl_8006DAEC(void), lbl_8006DB30(void); extern u8 *lbl_1_bss_6EA04; void fn_1_55FC4(f32), fn_1_14F38C(void *entry, u8 *record);
 s32 fn_1_15578(Vec *to_hit, Vec *from, f32 *t, Vec *normal, u32 mask, s32 *rows, s32 n, s32, s32, void *);

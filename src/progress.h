@@ -6,7 +6,8 @@ static f32 rowAt(s32 row, f32 part) { Gate *g = lbl_1_bss_3BE0->rows[row].gate; 
 static f32 landLimit(void) { return course(loaded) == 3 ? 1500 : 1000; }
 static s32 onRow(Vec *p, f32 *part) { /* the piece this place is on: the one the game would say is touched, else on from the nearest checkpoint */
     Course *c = lbl_1_bss_3BE0; s32 i, b = 0, r, sub = 0; f32 l = 1e12f;
-    if (eye && spots && !route) { r = fn_1_16BA0(p, part, spot[at((s32)(rideAt / ridLen))].row, &sub, 0); if (r >= 0) return r; sub = 0; } /* the machine knows its own place in the lap, also where the road is used twice */
+    if (eye && takes()) { if (progRow >= 0 && progRow < c->count) { r = fn_1_16BA0(p, part, progRow, &sub, 0); sub = 0; if (r >= 0 && (r - progRow + c->count) % c->count < 12) return r; } }
+    else if (eye && spots && !route) { r = fn_1_16BA0(p, part, spot[at((s32)(rideAt / ridLen))].row, &sub, 0); if (r >= 0) return r; sub = 0; } /* the machine knows its own place in the lap, also where the road is used twice */
     if (course(loaded) == 29 && gateUp) { /* Double Branches goes twice over the same stretch, on its two faces: take the face this place is on. The game knows it from where the machine was before */
         s32 n = 0, k;
         for (i = 0; i < c->count; i++) for (k = 0; k < c->rows[i].count; k++, n++) { const s8 *o = gateUp[n]; Gate *g = &c->rows[i].gate[k]; Vec e = less(g->pos1, g->pos0), d = less(*p, g->pos0), u; f32 q; if (!k && c->rows[i].count > 1) continue; d = along(d, e, -clamp(inner(d, e) / (inner(e, e) + 0.001f), 0, 1)); u.x = o[0]; u.y = o[1]; u.z = o[2]; q = inner(d, d); if (inner(d, u) < 0) q += 10000; if (q < l) { l = q; b = i; } }
@@ -20,7 +21,7 @@ static s32 onRow(Vec *p, f32 *part) { /* the piece this place is on: the one the
 static void progStep(void) { /* once a frame, after the camera and the machine moved */
     Course *c = lbl_1_bss_3BE0; s32 i; f32 most;
     if (!progShow || !c || c->count < 2 || !c->rows) { progRow = -1; return; }
-    progPos = eye && spots ? rideSpot(rideAt, 0.6f, 0) : view.pos;
+    progPos = eye && carThere() ? along(carPos, carUp, 0.6f) : view.pos;
     progRow = onRow(&progPos, &progPart); progAt = rowAt(progRow, progPart); progLap = **(f32 **)((u8 *)c + 0x90);
     progAir = progRow + 9; if (progAir >= c->count) progAir = c->open_ ? c->count - 1 : progAir - c->count;
     most = progAt + landLimit(); progLand = progRow; progPast = 0;
@@ -51,7 +52,7 @@ static void progressText(void) {
     static const Color OR = {255, 170, 60, 0}, RE = {255, 110, 100, 0}; char s[80]; f32 x, y = 58; s32 r = 0, k = 0, aim = byKeys && gateSel >= 0 && gateAt(gateSel, &r, &k) != 0;
     if (progRow < 0) return;
     box(30, 50, 580, progShow < 2 ? aim ? 42 : 22 : aim ? 82 : 62, 0x000614C8);
-    sprintf(s, "%d OF %d M", (s32)progAt, (s32)(progLap + 0.5f)); x = pair(40, y, eye && spots ? "MACHINE AT" : "CAMERA AT", s, &CYAN); sprintf(s, "%d OF %d", progRow, (s32)lbl_1_bss_3BE0->count); pair(x < 330 ? 330 : x, y, "CHECKPOINT", s, &CYAN);
+    sprintf(s, "%d OF %d M", (s32)progAt, (s32)(progLap + 0.5f)); x = pair(40, y, eye && carThere() ? "MACHINE AT" : "CAMERA AT", s, &CYAN); sprintf(s, "%d OF %d", progRow, (s32)lbl_1_bss_3BE0->count); pair(x < 330 ? 330 : x, y, "CHECKPOINT", s, &CYAN);
     if (progShow > 1) {
         y += 20; box(40, y, 9, 9, AIRC); sprintf(s, "9 AT ONCE, TO NUMBER %d", progAir); pair(56, y, "IN THE AIR", s, &OR);
         y += 20; box(40, y, 9, 9, LANDC); if (progPast) sprintf(s, "PAST THE START LINE NO LIMIT"); else sprintf(s, "%d M, TO NUMBER %d", (s32)landLimit(), progLand); pair(56, y, "LANDING", s, &RE);

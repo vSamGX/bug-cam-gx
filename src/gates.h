@@ -28,7 +28,7 @@ static void gatesDraw(f32 fov) {
     s32 aimWas = aimGate; static Pane pane[64]; Course *c = lbl_1_bss_3BE0; s32 i, j, k, n, show = GATES[gateShow], panes = 0, choosing = menuOpen && page == 3 && gitem >= G_PICK && gitem <= G_OWNT; f32 best = 1e12f, hitAt = 1e12f; Vec eyeAt = view.pos, aim; f32 cp = fcos(view.pitch);
     if (!grab) aimGate = -1; aim.x = -fsin(view.yaw) * cp; aim.y = fsin(view.pitch); aim.z = -fcos(view.yaw) * cp;
     if ((!show && !choosing) || !gateUp || playing) return;
-    if (eye && spots) eyeAt = rideSpot(rideAt, 0, 0);
+    if (eye && carThere()) eyeAt = carPos;
     for (i = 0; i < c->count; i++) for (k = 0; k < c->rows[i].count; k++) { Vec d = less(c->rows[i].gate[k].pos0, eyeAt); f32 l = inner(d, d); if (l < best) { best = l; gateNear = i; } }
     debug_draw_begin(); set_perspective(fov, get_aspect_ratio(), 0.5f, 90000); GXLoadPosMtxImm(world, 0); fn_800728A8(1, 4, 5, 0); GXSetLineWidth(12, 0); fn_80074918(1, 3, 0);
     for (i = n = 0; i < c->count; i++) {

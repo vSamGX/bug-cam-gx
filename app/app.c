@@ -20,8 +20,8 @@ static const unsigned char MODULE[] = {
 typedef unsigned char u8; typedef unsigned u32; typedef unsigned long long u64; typedef wchar_t W;
 #define PATH 1024
 #define DISC 1459978240ull
-#define MAXF 400
-static const W TITLE[] = L"Bug Cam GX v0.3.2"; /* the only place with the version number */
+#define MAXF 500
+static const W TITLE[] = L"Bug Cam GX v0.3.3"; /* the only place with the version number */
 #define VERSION (TITLE + 11)
 static W err[1200], HOME[PATH];
 static int fail(const W *f, ...) { va_list a; va_start(a, f); _vsnwprintf(err, 1199, f, a); va_end(a); return 0; }
@@ -105,6 +105,7 @@ static int run(W *cmd, const W *dir, int wait) {
     if (wait) { if (WaitForSingleObject(p.hProcess, 120000) == WAIT_TIMEOUT) { TerminateProcess(p.hProcess, 1); code = 1; } else GetExitCodeProcess(p.hProcess, &code); }
     CloseHandle(p.hProcess); CloseHandle(p.hThread); return (int)code;
 }
+#include "replays.h"
 static int isZip(const W *p) { size_t n = wcslen(p); return n > 4 && !_wcsicmp(p + n - 4, L".zip"); }
 static int gather(Disc *d, W (*mods)[PATH], int nMods) {
     static const char *GAME[3] = {"stage/st%02d.gma.lz", "stage/st%02d.tpl.lz", "stage/COLI_COURSE%02d.lz"}, *MINE[5] = {"gxs%02d/st%02d.gma.lz", "gxs%02d/st%02d.tpl.lz", "gxs%02d/COLI_COURSE%02d.lz", "gxs%02d/bg.gma.lz", "gxs%02d/bg.tpl.lz"};
@@ -112,7 +113,7 @@ static int gather(Disc *d, W (*mods)[PATH], int nMods) {
     o = len > 0x58 ? be(t + 0x54) & ~1u : ~0u; /* "go to scene 1" becomes "go to scene 11" */
     for (i = 0; i < 2; i++) { if (o > len || o + at[i] + 4 > len || be(t + o + at[i]) != 0x38000001) { free(t); return fail(L"This ISO's title screen is not the original one, so the debug camera cannot be added. Use an unchanged copy of the game."); } t[o + at[i] + 3] = 11; }
     if (!add("fz.title.rel", t, len)) return 0;
-    r = malloc(sizeof MODULE); memcpy(r, MODULE, sizeof MODULE); memset(r + EXTRA_AT, 0, 64 * 32); if (!add("fz.testmode.rel", r, sizeof MODULE)) return 0;
+    r = malloc(sizeof MODULE); memcpy(r, MODULE, sizeof MODULE); memset(r + EXTRA_AT, 0, 64 * 32); if (!add("fz.testmode.rel", r, sizeof MODULE) || !addTapes(r)) return 0;
     for (m = 0; m < nMods; m++) {
         Edit *E = calloc(100, sizeof(Edit)); W dir[PATH], cmd[PATH * 3], sys[MAX_PATH]; int found = 0; if (!E) return fail(L"Out of memory.");
         wcscpy(dir, mods[m]);
@@ -208,11 +209,11 @@ static W ISO[PATH], DOL[PATH], MODS[16][PATH]; static int nMods;
 static void setFile(W *p) { _snwprintf(p, PATH - 1, L"%ls\\settings.txt", HOME); }
 static void save(void) { W p[PATH]; FILE *f; int i; char b[PATH * 3]; CreateDirectoryW(HOME, 0); setFile(p); f = _wfopen(p, L"wb"); if (!f) return;
 #define LINE(k, s) WideCharToMultiByte(CP_UTF8, 0, s, -1, b, sizeof b, 0, 0), fprintf(f, k "=%s\n", b)
-    LINE("game", ISO); LINE("dolphin", DOL); for (i = 0; i < nMods; i++) LINE("edits", MODS[i]); fclose(f); }
+    LINE("game", ISO); LINE("dolphin", DOL); for (i = 0; i < nMods; i++) LINE("edits", MODS[i]); for (i = 0; i < nReps; i++) LINE("replays", REPS[i]); fclose(f); }
 static int there(const W *p) { return *p && GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES; }
 static void load(void) { W p[PATH]; FILE *f; static char b[PATH * 3]; setFile(p); f = _wfopen(p, L"rb"); if (!f) return;
     while (fgets(b, sizeof b, f)) { char *v = strchr(b, '='); W w[PATH]; b[strcspn(b, "\r\n")] = 0; if (!v) continue; *v++ = 0; if (!MultiByteToWideChar(CP_UTF8, 0, v, -1, w, PATH) || !there(w)) continue;
-        if (!strcmp(b, "game")) wcscpy(ISO, w); else if (!strcmp(b, "dolphin")) wcscpy(DOL, w); else if (!strcmp(b, "edits") && nMods < 16) wcscpy(MODS[nMods++], w); } fclose(f); }
+        if (!strcmp(b, "game")) wcscpy(ISO, w); else if (!strcmp(b, "dolphin")) wcscpy(DOL, w); else if (!strcmp(b, "edits") && nMods < 16) wcscpy(MODS[nMods++], w); else if (!strcmp(b, "replays") && nReps < 16) wcscpy(REPS[nReps++], w); } fclose(f); }
 /* Dolphin in the usual places, newest first */
 static FILETIME best;
 static void tryDol(const W *p) { WIN32_FILE_ATTRIBUTE_DATA a; if (GetFileAttributesExW(p, 0, &a) && !(a.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && (!DOL[0] || CompareFileTime(&a.ftLastWriteTime, &best) > 0)) { wcscpy(DOL, p); best = a.ftLastWriteTime; } }
@@ -269,11 +270,11 @@ static int updateStart(void) { W self[PATH], cmd[PATH + 4]; int i; GetModuleFile
 
 #include "hands.h"
 /* ---------- the window ---------- */
-enum { B_ISO = 10, B_DOL, B_FOLDER, B_ZIP, B_CLEAR, B_START, B_MAKE, B_UPDATE };
+enum { B_ISO = 10, B_DOL, B_FOLDER, B_ZIP, B_CLEAR, B_START, B_MAKE, B_UPDATE, B_REPLAY, B_REPDIR, B_REPOFF };
 static HWND win; static HFONT big, mid, small_; static int dpi = 96, busy, hot; static W status[1200] = L"", target[PATH]; static int statusBad;
 static int S(int v) { return MulDiv(v, dpi, 96); }
 static void tell(const W *s, int bad) { wcsncpy(status, s, 1199); statusBad = bad; InvalidateRect(win, 0, 0); }
-static void sync(void) { int i; for (i = B_ISO; i <= B_UPDATE; i++) EnableWindow(GetDlgItem(win, i), !busy && !(i == B_CLEAR && !nMods) && !((i == B_START || i == B_MAKE) && !ISO[0]) && !((i == B_FOLDER || i == B_ZIP) && nMods >= 16)); InvalidateRect(win, 0, 0); }
+static void sync(void) { int i; for (i = B_ISO; i <= B_REPOFF; i++) EnableWindow(GetDlgItem(win, i), !busy && !(i == B_CLEAR && !nMods) && !(i == B_REPOFF && !nReps) && !((i == B_REPLAY || i == B_REPDIR) && nReps >= 16) && !((i == B_START || i == B_MAKE) && !ISO[0]) && !((i == B_FOLDER || i == B_ZIP) && nMods >= 16)); InvalidateRect(win, 0, 0); }
 static DWORD WINAPI work(void *mode) {
     int ok; static W note[1200];
     if (mode == (void *)2) { ok = updateLook(); PostMessageW(win, WM_APP + 1, ok, 0); return 0; }
@@ -284,6 +285,7 @@ static DWORD WINAPI work(void *mode) {
         if (ok) { wcscpy(dir, DOL); q = wcsrchr(dir, L'\\'); if (q) *q = 0; _snwprintf(cmd, PATH * 3 - 1, L"\"%ls\" -C Dolphin.Core.EnableCheats=False -e \"%ls\"", DOL, json); if (run(cmd, dir, 0) < 0) ok = fail(L"Dolphin could not be started. Choose Dolphin.exe again."); else wcscpy(note, L"Starting in Dolphin. On the title screen, press Start and choose DEBUG CAMERA.\nKeyboard and mouse: click in the game, and leave this window open. Alt lets the mouse go.\nGraphics: the button in Dolphin's main window. Cheat codes are off for this run."); }
     }
     if (ok && nTracks) _snwprintf(note + wcslen(note), 1199 - wcslen(note), L"\nYour %d edited track%ls at the end of the track list.", nTracks, nTracks > 1 ? L"s are" : L" is");
+    if (ok && nReps) { _snwprintf(note + wcslen(note), 1199 - wcslen(note), nTapes ? L"\n%d replay%ls to choose from in the menu, page REPLAYS." : L"\nNo replay could be used.", nTapes, nTapes == 1 ? L"" : L"s"); if (nOut) _snwprintf(note + wcslen(note), 1199 - wcslen(note), L" %d left out: only Time Attack replays, at most 63.", nOut); }
     clearFiles(); PostMessageW(win, WM_APP, ok, (LPARAM)(ok ? note : err)); return 0;
 }
 static int dolphinOpen(void) { PROCESSENTRY32W e = {sizeof e}; int n = 0; HANDLE h = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0); if (h == INVALID_HANDLE_VALUE) return 0; if (Process32FirstW(h, &e)) do n += !_wcsicmp(e.szExeFile, L"Dolphin.exe"); while (Process32NextW(h, &e)); CloseHandle(h); return n; }
@@ -292,7 +294,8 @@ static void later(int mode, const W *s) { busy = 1; percent = -1; tell(s, 0); sy
 static int pick(W *p, const W *filter, const W *title, int saveIt) { OPENFILENAMEW o = {sizeof o}; W b[PATH] = L""; if (saveIt) wcscpy(b, L"F-Zero GX Bug Cam.iso"); o.hwndOwner = win; o.lpstrFilter = filter; o.lpstrFile = b; o.nMaxFile = PATH; o.lpstrTitle = title; o.lpstrDefExt = saveIt ? L"iso" : 0; o.Flags = OFN_NOCHANGEDIR | OFN_HIDEREADONLY | (saveIt ? OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST : OFN_FILEMUSTEXIST); if (!(saveIt ? GetSaveFileNameW(&o) : GetOpenFileNameW(&o))) return 0; wcscpy(p, b); return 1; }
 static void setIso(const W *p) { Disc d; if (!discOpen(&d, p)) { tell(err, 1); return; } discClose(&d); wcscpy(ISO, p); save(); tell(L"Ready.", 0); sync(); }
 static void addMod(const W *p) { int i; for (i = 0; i < nMods; i++) if (!_wcsicmp(MODS[i], p)) return; if (nMods < 16) { wcscpy(MODS[nMods++], p); save(); tell(L"Added.", 0); sync(); } }
-static void drop(const W *p) { DWORD a = GetFileAttributesW(p); const W *e = wcsrchr(p, L'.'), *n = wcsrchr(p, L'\\'); if (a == INVALID_FILE_ATTRIBUTES || wcslen(p) >= PATH) return; if (a & FILE_ATTRIBUTE_DIRECTORY || isZip(p)) addMod(p); else if (n && !_wcsicmp(n + 1, L"Dolphin.exe")) { wcscpy(DOL, p); save(); sync(); } else if (e) setIso(p); }
+static void addRep(const W *p) { int i; for (i = 0; i < nReps; i++) if (!_wcsicmp(REPS[i], p)) return; if (nReps < 16) { wcscpy(REPS[nReps++], p); save(); tell(L"Added.", 0); sync(); } else tell(L"The list is full. Put the replays in one folder and add that.", 1); }
+static void drop(const W *p) { DWORD a = GetFileAttributesW(p); const W *e = wcsrchr(p, L'.'), *n = wcsrchr(p, L'\\'); if (a == INVALID_FILE_ATTRIBUTES || wcslen(p) >= PATH) return; if (!(a & FILE_ATTRIBUTE_DIRECTORY) && isReplay(p)) addRep(p); else if (a & FILE_ATTRIBUTE_DIRECTORY) { clearTapes(); seekTapes(p, 0); if (nTapes + nOut) addRep(p); else addMod(p); clearTapes(); } else if (isZip(p)) addMod(p); else if (n && !_wcsicmp(n + 1, L"Dolphin.exe")) { wcscpy(DOL, p); save(); sync(); } else if (e) setIso(p); }
 static void words(HDC h, HFONT f, COLORREF c, int x, int y, int w, int t, const W *s, UINT fl) { RECT r = {S(x), S(y), S(x + w), S(y + t)}; SelectObject(h, f); SetTextColor(h, c); SetBkMode(h, TRANSPARENT); DrawTextW(h, s, -1, &r, fl | DT_NOPREFIX); }
 static void box(HDC h, int x, int y, int w, int t, COLORREF fill, COLORREF edge) { RECT r = {S(x), S(y), S(x + w), S(y + t)}; HBRUSH b = CreateSolidBrush(fill), e = CreateSolidBrush(edge); FillRect(h, &r, b); FrameRect(h, &r, e); DeleteObject(b); DeleteObject(e); }
 static void grad(HDC h, RECT r, COLORREF a, COLORREF b, int across) { TRIVERTEX v[2] = {{r.left, r.top, GetRValue(a) << 8, GetGValue(a) << 8, GetBValue(a) << 8, 0}, {r.right, r.bottom, GetRValue(b) << 8, GetGValue(b) << 8, GetBValue(b) << 8, 0}}; GRADIENT_RECT g = {0, 1}; GradientFill(h, v, 2, &g, 1, across ? GRADIENT_FILL_RECT_H : GRADIENT_FILL_RECT_V); }
@@ -308,8 +311,11 @@ static void draw(HDC h) {
     words(h, mid, CYAN, 24, 214, 590, 22, L"GX Track Texture Studio edits (optional)", 0); box(h, 24, 238, 470, 92, RGB(0, 6, 20), RGB(40, 80, 120));
     if (!nMods) words(h, small_, PALE, 32, 244, 454, 80, L"To look at your own tracks, add the Studio's export folder or a mod pack zip. They appear at the end of the track list.", DT_WORDBREAK);
     for (i = 0; i < nMods && i < 4; i++) { if (i == 3 && nMods > 4) _snwprintf(l, 2399, L"and %d more", nMods - 3); else wcscpy(l, MODS[i]); words(h, small_, RGB(235, 240, 250), 32, 242 + i * 21, 454, 21, l, DT_SINGLELINE | DT_VCENTER | DT_PATH_ELLIPSIS); }
-    wcscpy(l, status); if (busy && percent >= 0) _snwprintf(l, 2399, L"Making the ISO: %d %%", percent); words(h, small_, statusBad ? RGB(255, 140, 120) : RGB(235, 240, 250), 24, 412, 592, 78, l, DT_WORDBREAK);
-    words(h, small_, PALE, 24, 498, 300, 26, VERSION, DT_VCENTER | DT_SINGLELINE);
+    words(h, mid, CYAN, 24, 342, 590, 22, L"Replays (optional)", 0); box(h, 24, 366, 470, 60, RGB(0, 6, 20), RGB(40, 80, 120));
+    if (!nReps) words(h, small_, PALE, 32, 370, 454, 54, L"Watch your own runs from any camera: add .gci files, .raw memory cards, or a folder with them. They are only read.", DT_WORDBREAK);
+    for (i = 0; i < nReps && i < 2; i++) { if (i == 1 && nReps > 2) _snwprintf(l, 2399, L"and %d more", nReps - 1); else wcscpy(l, REPS[i]); words(h, small_, RGB(235, 240, 250), 32, 374 + i * 21, 454, 21, l, DT_SINGLELINE | DT_VCENTER | DT_PATH_ELLIPSIS); }
+    wcscpy(l, status); if (busy && percent >= 0) _snwprintf(l, 2399, L"Making the ISO: %d %%", percent); words(h, small_, statusBad ? RGB(255, 140, 120) : RGB(235, 240, 250), 24, 512, 592, 78, l, DT_WORDBREAK);
+    words(h, small_, PALE, 24, 598, 300, 26, VERSION, DT_VCENTER | DT_SINGLELINE);
 }
 static void button(DRAWITEMSTRUCT *d) {
     W t[40]; RECT r = d->rcItem; int off = d->itemState & ODS_DISABLED, down = d->itemState & ODS_SELECTED, main = d->CtlID == B_START, on = d->itemState & ODS_FOCUS || hot == (int)d->CtlID; COLORREF e = off ? RGB(50, 66, 90) : main || on ? GOLD : CYAN; HBRUSH b;
@@ -322,7 +328,7 @@ static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM l) {
     case WM_PAINT: { PAINTSTRUCT p; RECT r; HDC h = BeginPaint(w, &p), c = CreateCompatibleDC(h); HBITMAP b; HGDIOBJ o; GetClientRect(w, &r); b = CreateCompatibleBitmap(h, r.right, r.bottom); o = SelectObject(c, b); draw(c); BitBlt(h, 0, 0, r.right, r.bottom, c, 0, 0, SRCCOPY); SelectObject(c, o); DeleteObject(b); DeleteDC(c); EndPaint(w, &p); return 0; }
     case WM_DRAWITEM: button((DRAWITEMSTRUCT *)l); return 1;
     case WM_SETCURSOR: { int i = GetDlgCtrlID((HWND)a); if (i != hot) { int z = hot; hot = i; if (z) InvalidateRect(GetDlgItem(w, z), 0, 0); if (i) InvalidateRect(GetDlgItem(w, i), 0, 0); } break; }
-    case WM_TIMER: { RECT r = {0, S(406), S(640), S(500)}; InvalidateRect(w, &r, 0); return 0; }
+    case WM_TIMER: { RECT r = {0, S(506), S(640), S(600)}; InvalidateRect(w, &r, 0); return 0; }
     case WM_APP: if (halt) { DestroyWindow(w); return 0; } busy = 0; percent = -1; KillTimer(w, 1); tell((W *)l, !a); sync(); return 0;
     case WM_APP + 1: { W q[400]; busy = 0; if (halt) { DestroyWindow(w); return 0; } sync(); if (!a) tell(err, 1); else if (a == 1) { _snwprintf(q, 399, L"You have the newest version, %ls.", VERSION); tell(q, 0); }
         else { _snwprintf(q, 399, L"Version v%d.%d.%d is available. You have %ls.\n\nUpdate now? Bug Cam GX will close and open again. Your settings stay.", newest.v[0], newest.v[1], newest.v[2], VERSION); tell(L"There is a newer version.", 0); if (MessageBoxW(w, q, L"Bug Cam GX", MB_YESNO | MB_ICONQUESTION) == IDYES) later(3, L"Downloading the new version..."); } return 0; }
@@ -333,6 +339,10 @@ static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM l) {
         case B_DOL: if (pick(p, L"Dolphin.exe\0*.exe\0", L"Choose Dolphin.exe", 0)) { wcscpy(DOL, p); save(); sync(); } break;
         case B_ZIP: if (pick(p, L"Mod pack (*.zip)\0*.zip\0", L"Choose a mod pack made with GX Track Texture Studio", 0)) addMod(p); break;
         case B_FOLDER: { BROWSEINFOW b = {0}; LPITEMIDLIST q; b.hwndOwner = w; b.lpszTitle = L"Choose the Studio's export folder"; b.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE; q = SHBrowseForFolderW(&b); if (q) { if (SHGetPathFromIDListW(q, p)) addMod(p); CoTaskMemFree(q); } break; }
+        case B_REPLAY: { static W b[8192]; OPENFILENAMEW o = {sizeof o}; W *q; b[0] = 0; o.hwndOwner = w; o.lpstrFilter = L"Replays (*.gci; *.raw)\0*.gci;*.raw\0"; o.lpstrFile = b; o.nMaxFile = 8192; o.lpstrTitle = L"Choose replays or memory cards"; o.Flags = OFN_NOCHANGEDIR | OFN_HIDEREADONLY | OFN_FILEMUSTEXIST | OFN_ALLOWMULTISELECT | OFN_EXPLORER;
+            if (!GetOpenFileNameW(&o)) break; q = b + wcslen(b) + 1; if (!*q) addRep(b); else for (; *q; q += wcslen(q) + 1) if (_snwprintf(p, PATH - 1, L"%ls\\%ls", b, q) > 0) addRep(p); break; }
+        case B_REPDIR: { BROWSEINFOW b = {0}; LPITEMIDLIST q; b.hwndOwner = w; b.lpszTitle = L"Choose a folder with replays (.gci or .raw), such as Dolphin's GC folder"; b.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE; q = SHBrowseForFolderW(&b); if (q) { if (SHGetPathFromIDListW(q, p)) { clearTapes(); seekTapes(p, 0); if (nTapes) addRep(p); else tell(L"There are no Time Attack replays in that folder.", 1); clearTapes(); } CoTaskMemFree(q); } break; }
+        case B_REPOFF: nReps = 0; save(); tell(L"The replays were taken off the list. Your files are still there.", 0); sync(); break;
         case B_UPDATE: later(2, L"Looking for a newer version..."); break;
         case B_CLEAR: nMods = 0; save(); tell(L"The edits were taken off the list. Your files are still there.", 0); sync(); break;
         case B_START: if (!there(DOL)) { tell(L"Choose Dolphin.exe first. You can get Dolphin at dolphin-emu.org.", 1); break; }
@@ -346,16 +356,16 @@ static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM l) {
 }
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR line, int show) {
     int n, i; W **v = CommandLineToArgvW(GetCommandLineW(), &n), *q; MSG m; WNDCLASSW c = {0}; RECT r; HDC h;
-    static const struct { int id, x, y, w, t; const W *s; } BT[] = {{B_ISO, 504, 106, 112, 30, L"Choose..."}, {B_DOL, 504, 172, 112, 30, L"Choose..."}, {B_FOLDER, 504, 238, 112, 28, L"Add folder..."}, {B_ZIP, 504, 270, 112, 28, L"Add zip..."}, {B_CLEAR, 504, 302, 112, 28, L"Clear"}, {B_START, 24, 348, 380, 48, L"START IN DOLPHIN"}, {B_MAKE, 416, 348, 200, 48, L"Make a new ISO..."}, {B_UPDATE, 456, 498, 160, 26, L"Check for updates"}};
+    static const struct { int id, x, y, w, t; const W *s; } BT[] = {{B_ISO, 504, 106, 112, 30, L"Choose..."}, {B_DOL, 504, 172, 112, 30, L"Choose..."}, {B_FOLDER, 504, 238, 112, 28, L"Add folder..."}, {B_ZIP, 504, 270, 112, 28, L"Add zip..."}, {B_CLEAR, 504, 302, 112, 28, L"Clear"}, {B_START, 24, 448, 380, 48, L"START IN DOLPHIN"}, {B_MAKE, 416, 448, 200, 48, L"Make a new ISO..."}, {B_UPDATE, 456, 598, 160, 26, L"Check for updates"}, {B_REPLAY, 504, 366, 112, 28, L"Add replays..."}, {B_REPDIR, 504, 398, 54, 28, L"Folder"}, {B_REPOFF, 562, 398, 54, 28, L"Clear"}};
     GetModuleFileNameW(0, HOME, PATH - 40); q = wcsrchr(HOME, L'\\'); if (q) { wcscpy(q + 1, L"Debug Cam GX data"); /* the folder of versions before the new name is used on */ if (GetFileAttributesW(HOME) == INVALID_FILE_ATTRIBUTES) wcscpy(q + 1, L"Bug Cam GX data"); }
-    if (n > 3 && (!wcscmp(v[1], L"--pack") || !wcscmp(v[1], L"--iso"))) { W js[PATH]; int ok; CreateDirectoryW(HOME, 0); for (i = 4; i < n && nMods < 16; i++) wcsncpy(MODS[nMods++], v[i], PATH - 1); ok = v[1][2] == 'p' ? makePack(v[2], v[3], MODS, nMods, js) : makeIso(v[2], v[3], MODS, nMods); if (!ok) { HANDLE o = GetStdHandle(STD_ERROR_HANDLE); char b[2400]; DWORD z; int k = WideCharToMultiByte(CP_UTF8, 0, err, -1, b, 2400, 0, 0); if (k > 0) WriteFile(o, b, k - 1, &z, 0); } return !ok; }
+    if (n > 3 && (!wcscmp(v[1], L"--pack") || !wcscmp(v[1], L"--iso"))) { W js[PATH]; int ok; CreateDirectoryW(HOME, 0); for (i = 4; i < n; i++) if (!wcscmp(v[i], L"--replays") && i + 1 < n) { if (nReps < 16) wcsncpy(REPS[nReps++], v[i + 1], PATH - 1); i++; } else if (nMods < 16) wcsncpy(MODS[nMods++], v[i], PATH - 1); ok = v[1][2] == 'p' ? makePack(v[2], v[3], MODS, nMods, js) : makeIso(v[2], v[3], MODS, nMods); if (!ok) { HANDLE o = GetStdHandle(STD_ERROR_HANDLE); char b[2400]; DWORD z; int k = WideCharToMultiByte(CP_UTF8, 0, err, -1, b, 2400, 0, 0); if (k > 0) WriteFile(o, b, k - 1, &z, 0); } return !ok; }
     if (n == 3 && !wcscmp(v[1], L"--hands")) return handsRun((void *)(UINT_PTR)_wtoi(v[2]));
     SetProcessDPIAware(); CoInitializeEx(0, COINIT_APARTMENTTHREADED); h = GetDC(0); dpi = GetDeviceCaps(h, LOGPIXELSX); ReleaseDC(0, h);
     big = CreateFontW(-S(26), 0, 0, 0, 700, 0, 0, 0, 0, 0, 0, 5, 0, L"Bahnschrift"); mid = CreateFontW(-S(15), 0, 0, 0, 600, 0, 0, 0, 0, 0, 0, 5, 0, L"Segoe UI"); small_ = CreateFontW(-S(13), 0, 0, 0, 400, 0, 0, 0, 0, 0, 0, 5, 0, L"Segoe UI");
     c.lpfnWndProc = proc; c.hInstance = inst; c.lpszClassName = L"DebugCamGX"; c.hCursor = LoadCursor(0, IDC_ARROW); c.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1)); RegisterClassW(&c);
-    r.left = r.top = 0; r.right = S(640); r.bottom = S(536); AdjustWindowRect(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, 0);
+    r.left = r.top = 0; r.right = S(640); r.bottom = S(636); AdjustWindowRect(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, 0);
     win = CreateWindowExW(WS_EX_ACCEPTFILES, c.lpszClassName, TITLE, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, 0, 0, inst, 0);
-    for (i = 0; i < 8; i++) CreateWindowW(L"BUTTON", BT[i].s, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, S(BT[i].x), S(BT[i].y), S(BT[i].w), S(BT[i].t), win, (HMENU)(INT_PTR)BT[i].id, inst, 0);
+    for (i = 0; i < 11; i++) CreateWindowW(L"BUTTON", BT[i].s, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, S(BT[i].x), S(BT[i].y), S(BT[i].w), S(BT[i].t), win, (HMENU)(INT_PTR)BT[i].id, inst, 0);
     updateTidy(); load(); if (!DOL[0]) findDol(); wcscpy(status, ISO[0] ? L"Ready." : L"Choose your ISO to begin. It is only read, never changed."); for (i = 1; i < n; i++) drop(v[i]); sync(); ShowWindow(win, show); CloseHandle(CreateThread(0, 0, handsRun, 0, 0, 0));
     while (GetMessageW(&m, 0, 0, 0) > 0) if (!IsDialogMessageW(win, &m)) { TranslateMessage(&m); DispatchMessageW(&m); }
     return 0;

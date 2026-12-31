@@ -48,7 +48,7 @@ static void handsStep(s32 pointing) { /* once a frame, before anything looks at 
                 if (!down(H_LEFT)) { if (!dragged) b |= dragFrom; drag = 0; }
             } else if (!hit && (click || moveX || moveY || turned || fresh)) for (i = 0; i < rowsN; i++) if (under(52, 588, rows_[i].y)) {
                 overRow = i;
-                if (rows_[i].kind == 1) { if (click && curX > 300) { dragFrom = curX < 329 ? LEFT : RIGHT; if (down(H_LEFT)) { drag = i + 1; dragged = 0; dragX = 0; } else b |= dragFrom; } if (turned) b |= turned > 0 ? RIGHT : LEFT; } /* V_LIST: the arrows, or the wheel */
+                if (rows_[i].kind == 1) { if (click && curX > 300) { dragFrom = curX < 329 ? LEFT : RIGHT; if (down(H_LEFT)) { drag = i + 1; dragged = 0; dragX = 0; } else b |= dragFrom; } else if (click && page == 5 && i < 2) b |= A; /* a click on the name of the two replay lines opens the one shown */ if (turned) b |= turned > 0 ? RIGHT : LEFT; } /* V_LIST: the arrows, or the wheel */
                 else if (click) b |= A;
                 break;
             }

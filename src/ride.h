@@ -4,7 +4,6 @@
 typedef struct { Vec p, up; f32 high; s16 row; u8 fork, hit, forks, reach, air; } Spot; /* middle of the road, the way up, how far the surface is above the line */
 Spot *spot; static Vec *work; s32 spots, ridden, looped; f32 ridLen;
 s32 machine = 6, driving = 1, driveAt = 10, lineOn = 1, eye, rideErr, freeNow; f32 rideAt;
-static Machine *body; static void *carTasks;
 static const char *const MACHINE[41] = {"RED GAZELLE", "WHITE CAT", "GOLDEN FOX", "IRON TIGER", "FIRE STINGRAY", "WILD GOOSE", "BLUE FALCON", "DEEP CLAW", "GREAT STAR", "LITTLE WYVERN", "MAD WOLF", "SUPER PIRANHA", "DEATH ANCHOR", "ASTRO ROBIN", "BIG FANG", "SONIC PHANTOM", "GREEN PANTHER", "HYPER SPEEDER", "SPACE ANGLER", "KING METEOR", "QUEEN METEOR", "TWIN NORITTA", "NIGHT THUNDER", "WILD BOAR", "BLOOD HAWK", "WONDER WASP", "MIGHTY TYPHOON", "MIGHTY HURRICANE", "CRAZY BEAR", "BLACK BULL", "FAT SHARK", "COSMIC DOLPHIN", "PINK SPIDER", "MAGIC SEAGULL", "SILVER RAT", "SPARK MOON", "BUNNY FLASH", "GROOVY TAXI", "ROLLING TURTLE", "RAINBOW PHOENIX", "DARK SCHNEIDER"};
 
 static Vec along(Vec a, Vec d, f32 k) { a.x += d.x * k; a.y += d.y * k; a.z += d.z * k; return a; }
@@ -91,43 +90,81 @@ static Vec rideSpot(f32 d, f32 raise, Vec *up) {
 }
 static f32 rideAll(void) { return ridLen * (looped ? spots : spots - 1); }
 extern s32 newCar;
+static Machine *body; static void *carTasks; /* the first of one or two */
 #include "route.h"
+#include "replay.h"
+#include "takes.h"
 static void baseMake(void) { base = fn_1_45D0(__OSCurrHeap, SPOTS * sizeof(Spot), FILE_, __LINE__); }
 static void baseFree(void) { if (base) fn_1_46B4(__OSCurrHeap, base, FILE_, __LINE__); base = 0; baseN = 0; }
 
 /* ---------- the machine ---------- */
-static void carStop(void) { if (!body) return; fn_1_85878(); fn_1_982C4(); fn_1_58854(); fn_1_435C(carTasks); fn_1_41A8(); body = 0; }
+/* The game only cleans a machine up when it finds a texture file of its own. One from the garage has none: the race throws its whole memory away
+   instead, here every one would stay behind (115 KB). An empty file, marked as not to be freed, makes the clean-up run. */
+static void garageOwn(void) {
+    static u32 none[8]; s32 i; none[3] = 1;
+    for (i = 0; i < lbl_1_bss_6D84A; i++) { u8 *k = (u8 *)fn_1_868C0(i); if (k && ((MachineLook *)k)->flags & 0x04000000 && !*(void **)(k + 0x37C)) *(void **)(k + 0x37C) = none; }
+}
+static void carStop(void) { if (!body) return; garageOwn(); fn_1_85878(); fn_1_982C4(); fn_1_58854(); fn_1_435C(carTasks); fn_1_41A8(); body = 0; }
+/* the game leaves a model out when a ball around it is outside the picture: the ball has to grow with the model */
+static f32 *ball[2], ballWas[2];
+static void sizeOn(void) {
+    s32 i; f32 s = SIZE[sizeAt] / 100.0f; fn_1_55FC4(s > 1 ? s : 1);
+    for (i = 0; i < 2; i++) {
+        u8 *k = body && i < lbl_1_bss_6D84A ? (u8 *)fn_1_868C0(i) : 0; s32 l; Model *m = 0; ball[i] = 0; if (!k) continue; l = ((MachineLook *)k)->lod; if (l < 0 || l > 4) continue;
+        if (((MachineLook *)k)->flags & 0x04000000) { u8 *q = *(u8 **)(k + 0x3A0); if (q && (q = *(u8 **)(q + 0x344 + 4 * l)) && (q = *(u8 **)(q + 8))) m = *(Model **)q; }
+        else { Model **q = *(Model ***)(k + 0x334 + 12 * l); if (q) m = *q; }
+        if (m) { ball[i] = &m->radius; ballWas[i] = m->radius; m->radius *= s > 1 ? s : 1; }
+    }
+}
+static f32 flameSize; /* what the flames were made bigger by */
+static void flames(void) { /* +0x24 is a flame's own size, set once when the machine is loaded. They are drawn later in the frame, with everything see-through. A very big machine gets smaller ones, or they hide it */
+    u8 *q; f32 s = SIZE[sizeAt] / 100.0f, k = (s > 2.5f ? 2.5f + (s - 2.5f) / 3 : s) / flameSize; if (!lbl_1_bss_6EA04) return;
+    if (k != 1) { for (q = *(u8 **)(lbl_1_bss_6EA04 + 4); q; q = *(u8 **)(q + 4)) *(f32 *)(q + 0x24) *= k; flameSize *= k; }
+    BurnerDisp();
+}
+static void sizeOff(void) { s32 i; fn_1_55FC4(1); for (i = 1; i >= 0; i--) if (ball[i]) *ball[i] = ballWas[i]; }
 static void carStart(void) { /* the track is open and drawTasks holds only the scenery */
-    static MachineEntry e;
-    if (machine < 0 || !spots) return;
+    static MachineEntry e[2]; s32 i, n = takes() ? takes() : 1;
+    if (!takes() && (machine < 0 || !spots)) return;
     if (!carTasks) { carTasks = fn_1_45D0(__OSCurrHeap, 0x173C, FILE_, __LINE__); fn_1_3CF0(carTasks, 0x80); }
-    fn_1_80058(machine, &e); e.index = 0; e.colour = 0x10; e.type = machine;
+    for (i = n - 1; i >= 0; i--) if (takes() && take[i].garage) { fn_80008BA8(fn_1_36AD0() + i * RECORD, take[i].garage, RECORD); if (i) fn_80008BA8(fn_1_36AD0(), take[i].garage, RECORD); } /* where the game looks for the parts of machine 50 + i */
+    for (i = 0; i < n; i++) {
+        s32 k = takes() ? TAPE[take[i].tape].machine : machine; if (k > 40) k = 50 + i;
+        fn_1_80058(k, &e[i]); e[i].index = i; e[i].colour = 0x10 << (takes() ? TAPE[take[i].tape].colour & 3 : 0); e[i].kind = k; if (k > 40) fn_1_14F38C(&e[i], fn_1_36AD0() + i * RECORD);
+    }
     fn_1_584D4(); fn_1_981C4(); fn_1_81834(0, -1, 0);
-    body = fn_1_83070(carTasks, drawTasks, &e, 1); fn_1_82724(carTasks, drawTasks, &e, 1, 1);
-    fn_1_435C(drawTasks); fn_1_3F8C("BurnerDisp", BurnerDisp, 0, 21); fn_1_3F8C("CarCalcLight", CarCalcLight, lbl_1_data_2A92C[lbl_1_data_2B0D4[course(loaded)]], 16);
+    body = fn_1_83070(carTasks, drawTasks, e, n); fn_1_82724(carTasks, drawTasks, e, n, 1);
+    fn_1_435C(drawTasks); fn_1_3F8C("SizeOn", sizeOn, 0, 16); fn_1_3F8C("SizeOff", sizeOff, 0, 18);
+    flameSize = 1; fn_1_435C(drawTasks); fn_1_3F8C("BurnerDisp", flames, 0, 21); fn_1_3F8C("CarCalcLight", CarCalcLight, lbl_1_data_2A92C[lbl_1_data_2B0D4[course(loaded)]], 16);
     freeNow = OSCheckHeap(__OSCurrHeap); OSReport("BUG CAM GX: machine %d, %d bytes free\n", machine, freeNow);
 }
-static Vec facing;
 static void turn(void) { /* which way the nose points: along the line, but level in a jump that drops straight down */
     Vec up, d, f; f32 l; rideSpot(rideAt, 0, &up); d = unit(less(rideSpot(rideAt + 6, 0, 0), rideSpot(rideAt - 6, 0, 0)));
     f = along(d, up, -inner(d, up)); l = root(inner(f, f)); if (l > 0.6f) { facing = unit(f); return; }
     f = along(facing, up, -inner(facing, up)); if (inner(f, f) > 0.01f) facing = unit(f);
 }
 static void carStep(void) { /* once a frame: along the line, flat on the road */
-    Vec up, p, f, r; f32 *m = (f32 *)lbl_801A6D00, v = driveAt * 100 / 216.0f;
+    Vec up, p, f, r; f32 *m = (f32 *)lbl_801A6D00, v = driveAt * 100 / 216.0f; s32 i;
+    if (takes()) {
+        takeStep(); if (!body) return;
+        for (i = 0; i < takes(); i++) { MachineLook *k = fn_1_868C0(i); s8 l; for (l = 0; l < 4 && !(k->levels >> l & 1); l++) {} k->lod = l; }
+        fn_1_98230(); return;
+    }
     routeStep(); if (!spots) return;
     if (driving && !(menuOpen && page != 2)) { rideAt += v; if (rideAt >= rideAll()) rideAt -= rideAll(); }
-    turn();
+    turn(); carPos = rideSpot(rideAt, 0, &carUp);
     if (!body) return;
     p = rideSpot(rideAt, 0.6f, &up); f = facing; r = unit(side(f, up)); up = side(r, f);
     lbl_8006DAEC();
     m[0] = r.x; m[4] = r.y; m[8] = r.z; m[1] = up.x; m[5] = up.y; m[9] = up.z; m[2] = -f.x; m[6] = -f.y; m[10] = -f.z; m[3] = p.x; m[7] = p.y; m[11] = p.z;
-    fn_1_22F90(body, 1);
+    fn_1_22F90(body, 1); sizeModel(body, p);
     lbl_8006DB30();
     if (driving) { Vec z = {0, 0, 0}; body->speed = along(z, f, v); body->kmh = driveAt * 100; body->gas = 1; body->lean = 1; body->flame = driveAt * 0.5f; if (body->flame < 1.5f) body->flame = 1.5f; }
     { MachineLook *k = fn_1_868C0(0); s8 l; for (l = 0; l < 4 && !(k->levels >> l & 1); l++) {} k->lod = l; } /* only one: always in full detail */
     fn_1_98230();
 }
+
+static s32 carThere(void) { return takes() || spots; }
 
 /* ---------- cameras that follow ---------- */
 enum { E_FREE, E_RUN, E_BEHIND, E_FRONT, E_LEFT, E_RIGHT, E_ABOVE, E_LOW, E_WATCH, E_RIDE, E_COUNT };
@@ -143,10 +180,11 @@ static void look(Vec from, Vec dir, Vec up) { /* a view from a place, a directio
 static s32 follow(void) { /* 1: this camera has a place of its own */
     /*                         back, side, up; looked at: ahead, up */
     static const f32 AT[E_COUNT][5] = {{0}, {0}, {16, 0, 5, 14, 1}, {-20, 0, 4, 0, 1}, {2, -16, 3, 0, 1}, {2, 16, 3, 0, 1}, {4, 0, 45, 0, 0}, {9, 4, 1.2f, 10, 0.5f}, {0}, {0}};
-    Vec up, p, f, r, c, t, w, a; const f32 *k = AT[eye];
-    if (!eye || !spots) return 0;
-    p = rideSpot(rideAt, 0, &up);
+    Vec up, p, f, r, c, t, w, a; const f32 *k = AT[eye]; f32 big = clamp(SIZE[sizeAt] / 100.0f, 0.5f, 10);
+    if (!eye || !carThere()) return 0;
+    p = carPos; up = carUp;
     if (eye == E_WATCH) { Vec y = {0, 1, 0}; look(view.pos, less(along(p, up, 1.5f), view.pos), y); return 0; }
+    if (eye == E_RUN && takes()) { look(along(along(p, facing, -26 * big), up, 11 * big), along(facing, up, -0.16f), up); view.fov = 60; return 1; } /* the same place behind the machine, but along the way it went itself */
     if (eye == E_RUN) { /* 26 behind and 11 above the road, looking along the line and a little down, as in the Studio */
         c = rideSpot(rideAt - 26, 11, &w); a = rideSpot(rideAt + 45, 11, 0); f = unit(less(a, c)); w = along(w, facing, -inner(f, w)); w = unit(along(w, f, -inner(w, f))); look(c, along(f, w, -0.16f), w); view.fov = 60; return 1;
     }
@@ -156,13 +194,14 @@ static s32 follow(void) { /* 1: this camera has a place of its own */
         d = along(along(along(z, r, -sy * cp), up, sp), f, cy * cp); h = along(along(z, r, cy), f, sy); v = along(along(along(z, r, sy * sp), up, cp), f, -cy * sp);
         look(along(along(along(p, r, rel.pos.x), up, rel.pos.y), f, -rel.pos.z), d, along(along(z, v, cr), h, -sr)); view.fov = rel.fov; return 1;
     }
-    c = along(along(along(p, f, -k[0]), r, k[1]), up, k[2]); t = along(along(p, f, k[3]), up, k[4]);
+    c = along(along(along(p, f, -k[0] * big), r, k[1] * big), up, k[2] * big); t = along(along(p, f, k[3] * big), up, k[4] * big);
     look(c, less(t, c), eye == E_ABOVE ? f : up); return 1;
 }
 
 /* ---------- the line on the track ---------- */
 static void rideDraw(f32 fov) {
     s32 i, j, n; Vec up, p, f, r;
+    if (takes()) { trailDraw(fov); return; } /* a replay has its own line */
     if (!lineOn || !spots || playing) return;
     n = looped ? spots : spots - 1;
     debug_draw_begin(); set_perspective(fov, get_aspect_ratio(), 0.5f, 90000); GXLoadPosMtxImm(world, 0); fn_800728A8(1, 4, 5, 0); GXSetLineWidth(18, 0); fn_80074918(1, 3, 0);
@@ -177,8 +216,8 @@ static void rideDraw(f32 fov) {
 }
 
 /* ---------- the menu page ---------- */
-enum { R_CAR, R_WAY, R_SNAP, R_DRIVE, R_SPEED, R_EYE, R_LINE, R_BACK, R_COUNT };
-static const char *const RLABEL[R_COUNT] = {"MACHINE", "DRIVES ALONG", "LOW POINTS", "DRIVING", "SPEED", "CAMERA", "DRIVING LINE", "MACHINE TO START LINE"};
+enum { R_CAR, R_WAY, R_SNAP, R_DRIVE, R_SPEED, R_EYE, R_SIZE, R_LINE, R_BACK, R_COUNT };
+static const char *const RLABEL[R_COUNT] = {"MACHINE", "DRIVES ALONG", "LOW POINTS", "DRIVING", "SPEED", "CAMERA", "SIZE", "DRIVING LINE", "MACHINE TO START LINE"};
 s32 ritem, pick = 6, newCar;
 static void nextEye(s32 d) { s32 was = eye; eye = step(eye, d, E_COUNT); if (was && (eye == E_FREE || eye == E_WATCH)) { view.roll = 0; view.fov = 55; halt(); } if (eye) view.fov = 55; if (eye == E_RIDE) relHome(); }
 static void rideKeys(Pad *p) {
@@ -192,14 +231,15 @@ static void rideKeys(Pad *p) {
     case R_DRIVE: if (d || ok) driving ^= 1; break;
     case R_SPEED: driveAt = (s32)clamp(driveAt + d, 1, 30); break;
     case R_EYE: if (d || ok) nextEye(d ? d : 1); break;
+    case R_SIZE: if (d) sizeAt = (s32)clamp(sizeAt + d, 0, N(SIZE) - 1); break;
     case R_LINE: if (d || ok) lineOn ^= 1; break;
     case R_BACK: if (ok) rideAt = 0; break;
     }
 }
 static void rideText(void) {
-    static const u8 KIND[R_COUNT] = {V_LIST, V_LIST, V_SWITCH, V_SWITCH, V_LIST, V_LIST, V_SWITCH, V_DO};
+    static const u8 KIND[R_COUNT] = {V_LIST, V_LIST, V_SWITCH, V_SWITCH, V_LIST, V_LIST, V_LIST, V_SWITCH, V_DO};
     char s[64]; s32 i; f32 y = 78;
-    panel("MACHINE", 1, 268);
+    panel("MACHINE", 1, takes() || !spots ? 312 : 292);
     for (i = 0; i < R_COUNT; i++, y += 24) {
         s[0] = 0;
         switch (i) {
@@ -209,12 +249,13 @@ static void rideText(void) {
         case R_DRIVE: sprintf(s, driving ? "GO" : "STOPPED"); break;
         case R_SPEED: sprintf(s, "%d KM/H", driveAt * 100); break;
         case R_EYE: sprintf(s, "%s", EYE[eye]); break;
+        case R_SIZE: sprintf(s, "%d PERCENT", SIZE[sizeAt]); break;
         }
         row(y, i == ritem, KIND[i], RLABEL[i], s, i == R_SNAP ? snapOn : i == R_DRIVE ? driving : lineOn);
     }
     if (peek) return;
-    if (ritem == R_CAR && pick != machine) { f32 x = hint(70, 286, I_A, 0, "PUT IT ON THE TRACK"); x = hint(x, 286, I_Y, I_X, "5 AT ONCE"); hint(x, 286, I_B, 0, "BACK"); }
-    else if (ritem == R_WAY && route) { f32 x = hint(70, 286, I_SIDE, 0, "CHANGE"); hint(x, 286, I_Z, 0, "FLY AND TAP TO PLACE POINTS"); }
-    else foot(286, KIND[ritem], ritem == R_CAR ? 5 : 0);
-    if (!spots) text(70, 306, &GOLD, 0.65f, 0, "THIS TRACK HAS NO DRIVING LINE. PLACE A PATH");
+    if (ritem == R_CAR && pick != machine) { f32 x = hint(70, 310, I_A, 0, "PUT IT ON THE TRACK"); x = hint(x, 310, I_Y, I_X, "5 AT ONCE"); hint(x, 310, I_B, 0, "BACK"); }
+    else if (ritem == R_WAY && route) { f32 x = hint(70, 310, I_SIDE, 0, "CHANGE"); hint(x, 310, I_Z, 0, "FLY AND TAP TO PLACE POINTS"); }
+    else foot(310, KIND[ritem], ritem == R_CAR ? 5 : 0);
+    if (takes()) text(70, 330, &GOLD, 0.65f, 0, "A REPLAY IS OPEN: THIS MACHINE WAITS"); else if (!spots) text(70, 330, &GOLD, 0.65f, 0, "THIS TRACK HAS NO DRIVING LINE. PLACE A PATH");
 }
